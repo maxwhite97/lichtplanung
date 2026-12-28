@@ -10,11 +10,13 @@ Lichtplanung im Browser: Grundriss zeichnen oder hochladen, Leuchten platzieren 
 
 - **Grundriss** zeichnen oder als PDF, JPG oder PNG hochladen, Maßstab über ein Referenzmaß oder den Planmaßstab
 - **Räume und Wände** mit eigener Raumhöhe und einstellbarer Wandbreite, verbundene Wände bleiben beim Verschieben verbunden
-- **Leuchten:** Spots, Pendel, Deckenleuchten, Panels, LED-Streifen, Stromschienen, Wand- und Stehleuchten
+- **Türen, Fenster und Treppen:** Türen zum Öffnen und Schließen, Fenster mit Brüstung oder bodentief, gerade Treppen, L-, U- und Wendeltreppen
+- **Leuchten:** Spots, Pendel, Deckenleuchten, Panels, LED-Streifen, LED-Röhren, Stromschienen, Wand- und Stehleuchten
+- **Anordnen:** Leuchten auf einer Achse mit gleichen Abständen ausrichten, ganze Anordnungen duplizieren
 - **Gruppen:** Leuchten mit Strg anklicken, gemeinsam benennen, einstellen, schalten und dimmen, alle Gruppen stehen in einer festen Liste
 - **Lichtschalter und Dimmer** an der Wand platzieren und Gruppen oder Leuchten zuweisen
 - **Blöcke** wie Kücheninsel oder Esstisch mit Höhe: Das Licht wird auf der Oberseite berechnet, Schatten inklusive
-- **Ansichten:** Plan, Lichtkegel, Lux, Hell/Dunkel im Vergleich mit Referenzwerten und ein drehbares 3D-Modell mit berechnetem Licht auf Boden, Wänden und Möbeln
+- **Ansichten:** Plan, Lichtkegel, Lux, Hell/Dunkel im Vergleich mit Referenzwerten und ein drehbares 3D-Modell mit berechnetem Licht auf Boden, Wänden, Decke, Möbeln und draußen vor den Fenstern, mit W, A, S, D begehbar
 - Projektdatei, Bildexport und Stückliste als CSV
 
 ## Genauigkeit

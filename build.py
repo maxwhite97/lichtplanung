@@ -7,7 +7,7 @@ read = lambda p: (src / p).read_text(encoding="utf-8")
 
 html = read("index.html")
 version = (root / "VERSION").read_text(encoding="utf-8").strip()
-app = f"const VERSION = {version!r};\n" + read("light.js") + "\n" + read("walls.js") + "\n" + read("view3d.js") + "\n" + read("app.js")
+app = f"const VERSION = {version!r};\n" + read("light.js") + "\n" + read("walls.js") + "\n" + read("ceiling.js") + "\n" + read("view3d.js") + "\n" + read("app.js")
 assert "</script" not in app, "</script im JavaScript würde die Seite zerreißen"
 for mark, text in {
     "/*__CSS__*/": read("app.css"),

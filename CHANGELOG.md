@@ -1,5 +1,54 @@
 # Änderungen
 
+## 1.11.0 (28.12.2026)
+
+- In 3D geht eine ausgeschaltete Leuchte an, solange der Mauszeiger auf ihr ist
+- Türen lassen sich in den Einstellungen rechts öffnen und schließen. Geschlossen lassen sie kein Licht durch
+- Türen lassen sich auch in 3D anklicken
+
+## 1.10.0 (28.12.2026)
+
+- Licht strahlt auch nach draußen: durch Fenster, offene Türen und Lücken in den Wänden fällt es bis 5 m weit auf den Boden, im Plan und in 3D
+- Leuchten im Freien beleuchten den Boden rundherum, auch ohne Wände
+- Exportierte Bilder zeigen den beleuchteten Bereich draußen mit
+
+## 1.9.1 (28.12.2026)
+
+- Die Gruppen-Sektion ist anfangs eingeklappt und lässt sich mit einem Klick auf die Überschrift öffnen
+
+## 1.9.0 (28.12.2026)
+
+- Über Treppen, die bis zur Decke reichen, ist die Decke offen. Die Öffnung lässt sich je Treppe ausschalten
+- In 3D kann man die Treppe bis zur letzten Stufe hinaufgehen
+- Hinweis, wenn eine Deckenleuchte in der Öffnung hängt
+
+## 1.8.1 (28.12.2026)
+
+- Deutlich schneller: Nach einer Änderung erscheint sofort ein grobes Ergebnis, das genaue folgt kurz danach, ohne die Bedienung zu blockieren
+- Auswählen und Umbenennen lösen keine Berechnung mehr aus
+- Treppen in 3D: Stufen und Seiten aus demselben Material, auch die oberen Stufen werden beleuchtet
+- Ausgewählte Möbel und Treppen werden in 3D umrandet statt blau eingefärbt
+
+## 1.8.0 (28.12.2026)
+
+- Fenster und bodentiefe Fenster mit Breite, Höhe und Brüstung: Licht geht durch das Glas nach draußen und fehlt im Raum
+- Treppen: gerade, L-Form, U-Form und Wendeltreppe mit Licht und Schatten auf jeder Stufe
+- Treppen lassen sich in 3D hinaufgehen, bis der Kopf die Decke erreicht
+
+## 1.7.0 (28.12.2026)
+
+- In 3D mit W, A, S, D durch die Wohnung gehen, mit Umschalt schneller, Kopfhöhe 1,80 m
+- Beim Gehen halten neben Wänden auch niedrige Möbel auf
+- LED-Röhren mit 60, 120 und 150 cm sowie Doppelröhre
+- Panels und Röhren mit einem Klick um 90° drehen
+
+## 1.6.0 (28.12.2026)
+
+- 3D-Ansicht mit Decke samt berechnetem Licht: von oben durchsichtig, geschlossen oder ausgeblendet
+- Neue Innenansicht in 3D: in Augenhöhe im Raum stehen, umsehen und durch Türen gehen
+- Mehrere Leuchten auf einer Achse gleichmäßig verteilen oder mit festem Abstand ausrichten
+- Duplizieren behält die Anordnung: Alle Kopien werden gemeinsam versetzt, auch LED-Streifen und mehrere Gruppen
+
 ## 1.5.0 (28.12.2026)
 
 - 3D-Ansicht berechnet das direkte Licht auf Wänden, Türlaibungen und Möbelseiten: Lichtkegel, Schatten und nach oben gerichtetes Licht von Wand- und Stehleuchten
