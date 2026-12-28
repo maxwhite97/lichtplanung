@@ -9,7 +9,7 @@ Lichtplanung im Browser: Grundriss zeichnen oder hochladen, Leuchten platzieren 
 - **Grundriss** zeichnen oder als PDF, JPG oder PNG hochladen, Maßstab über ein Referenzmaß oder den Planmaßstab
 - **Räume und Wände** mit eigener Raumhöhe und einstellbarer Wandbreite, verbundene Wände bleiben beim Verschieben verbunden
 - **Leuchten:** Spots, Pendel, Deckenleuchten, Panels, LED-Streifen, Stromschienen, Wand- und Stehleuchten
-- **Gruppen:** Leuchten mit Strg anklicken, gemeinsam benennen, einstellen, schalten und dimmen
+- **Gruppen:** Leuchten mit Strg anklicken, gemeinsam benennen, einstellen, schalten und dimmen, alle Gruppen stehen in einer festen Liste
 - **Lichtschalter und Dimmer** an der Wand platzieren und Gruppen oder Leuchten zuweisen
 - **Blöcke** wie Kücheninsel oder Esstisch mit Höhe: Das Licht wird auf der Oberseite berechnet, Schatten inklusive
 - **Ansichten:** Plan, Lichtkegel, Lux und Hell/Dunkel im Vergleich mit Referenzwerten

@@ -1,5 +1,11 @@
 # Änderungen
 
+## 1.2.0 (28.12.2026)
+
+- Außerhalb der Wohnung ist es in Lichtkegel, Lux und Hell/Dunkel dunkel
+- Gruppenliste rechts oben, immer sichtbar, mit Schalter und Dimmer je Gruppe
+- Beim Überfahren einer Gruppe leuchten ihre Leuchten im Plan auf
+
 ## 1.1.0 (28.12.2026)
 
 - Leuchten gruppieren, benennen und gemeinsam einstellen
