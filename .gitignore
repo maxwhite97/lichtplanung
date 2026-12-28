@@ -1,0 +1,4 @@
+# Persönliche Projektdateien mit Grundrissen nicht veröffentlichen
+*.licht.json
+.claude/
+__pycache__/
