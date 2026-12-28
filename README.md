@@ -12,12 +12,12 @@ Lichtplanung im Browser: Grundriss zeichnen oder hochladen, Leuchten platzieren 
 - **Gruppen:** Leuchten mit Strg anklicken, gemeinsam benennen, einstellen, schalten und dimmen, alle Gruppen stehen in einer festen Liste
 - **Lichtschalter und Dimmer** an der Wand platzieren und Gruppen oder Leuchten zuweisen
 - **Blöcke** wie Kücheninsel oder Esstisch mit Höhe: Das Licht wird auf der Oberseite berechnet, Schatten inklusive
-- **Ansichten:** Plan, Lichtkegel, Lux und Hell/Dunkel im Vergleich mit Referenzwerten
+- **Ansichten:** Plan, Lichtkegel, Lux, Hell/Dunkel im Vergleich mit Referenzwerten und ein drehbares 3D-Modell mit berechnetem Licht auf Boden, Wänden und Möbeln
 - Projektdatei, Bildexport und Stückliste als CSV
 
 ## Genauigkeit
 
-Die Berechnung nutzt idealisierte Lichtverteilungen und schätzt Reflexionen pauschal. Sie eignet sich zum Planen, ersetzt aber keinen Normnachweis mit Herstellerdaten.
+Die Berechnung nutzt idealisierte Lichtverteilungen und rechnet Reflexionen vereinfacht. Sie eignet sich zum Planen, ersetzt aber keinen Normnachweis mit Herstellerdaten.
 
 ## Entwicklung
 
