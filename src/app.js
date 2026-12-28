@@ -176,15 +176,15 @@ function recalc() {
   const next = new Map(), ind = G.zones.map(() => [0, 0, 0, 0]);
   const stats = G.zones.map(z => ({ area: z.area, flux: 0, watt: 0, n: 0, sum: 0, min: Infinity, max: 0, count: 0 }));
   for (const l of S.lights) {
-    const { name, w, cct, dim, on, grp, ...phys } = l, kk = JSON.stringify(phys), lv = level(l, S);
+    const zi = zoneOf(l), { name, w, cct, dim, on, grp, ...phys } = l, kk = JSON.stringify(phys), lv = level(l, S);
     let c = cache.get(l.id);
     if (!c || c.k !== kk || (c.fast && !fast)) c = { k: kk, fast: fast && (l.kind === 'line' || l.kind === 'area'), d: scene.contrib(l, G, fast) };
     next.set(l.id, c);
     const { X0, Y0, w: W, h: H, a } = c.d, [r, g, bl] = cctRgb(l.cct);
     if (lv > 0) for (let j = 0; j < H; j++) for (let i = 0, p = j * W, q = (Y0 + j) * G.nx + X0; i < W; i++, p++, q++) {
-      const e = a[p] * lv; if (e) { E[q] += e; cr[q] += e * r; cg[q] += e * g; cb[q] += e * bl; }
+      const e = a[p] * lv; if (e && (zi < 0 || G.zone[q] >= 0)) { // Licht von innen endet an der Außenwand
+        E[q] += e; cr[q] += e * r; cg[q] += e * g; cb[q] += e * bl; }
     }
-    const zi = zoneOf(l);
     if (zi >= 0) {
       const R0 = S.rooms[zi], f = fluxOf(l) * lv, z = G.zones[zi], e = S.set.refl ? indirectLux(f * S.set.mf, z.area, z.perim, R0 ? R0.h : S.set.h, R0 ? R0.rho : .5) : 0, d = ind[zi];
       stats[zi].flux += f; stats[zi].watt += wattOf(l); stats[zi].count++;
@@ -211,8 +211,13 @@ const baseGoal = () => goalOf(S.set);
 function goalAt(q) { const bi = G.blk[q], zi = G.zone[q]; return bi >= 0 ? S.blocks[bi].goal : zi < 0 ? 0 : S.rooms.length ? goalOf(S.rooms[zi]) : baseGoal(); }
 function zoneOf(l) {
   const p = lightPos(l); if (S.rooms.length) return scene.roomNear(...p);
-  const i = Math.floor((p[0] - G.x0) / G.c), j = Math.floor((p[1] - G.y0) / G.c); return i < 0 || j < 0 || i >= G.nx || j >= G.ny ? -1 : G.zone[j * G.nx + i];
+  const at = (x, y) => { const q = cellAt(x, y); return q < 0 ? -1 : G.zone[q]; }, D = .15;
+  if (l.kind === 'wall') return at(p[0] + Math.cos(l.rot * RAD) * D, p[1] + Math.sin(l.rot * RAD) * D);
+  let z = at(...p); for (let k = 0; k < 8 && z < 0; k++) z = at(p[0] + Math.cos(k * Math.PI / 4) * D, p[1] + Math.sin(k * Math.PI / 4) * D); // Leuchte sitzt auf der Wand
+  return z;
 }
+/* Außerhalb der Wohnung ist es dunkel, sobald Räume oder geschlossene Wände vorhanden sind */
+const OUT_NIGHT = [17, 19, 24], OUT_MAP = [62, 70, 77], hasOut = () => G.zones.length > 0;
 /* Höhe der beleuchteten Fläche unter einem Punkt: Block oder Messebene */
 function surfaceAt(p) {
   let b = null; S.blocks.forEach(q => { if ((!b || q.h > b.h) && inPoly(p[0], p[1], blockPoly(q))) b = q; });
@@ -228,10 +233,10 @@ const BRGB = BANDS.map(b => [1, 3, 5].map(i => parseInt(b[1].slice(i, i + 2), 16
 function paintLight() {
   if (!R || mode === 'plan') return;
   const { E, cr, cg, cb } = R; lightCv.width = G.nx; lightCv.height = G.ny;
-  const c = lightCv.getContext('2d'), im = c.createImageData(G.nx, G.ny), d = im.data;
+  const c = lightCv.getContext('2d'), im = c.createImageData(G.nx, G.ny), d = im.data, out = hasOut(), dark = o => { d[o] = OUT_MAP[0]; d[o + 1] = OUT_MAP[1]; d[o + 2] = OUT_MAP[2]; d[o + 3] = 255; };
   if (mode === 'lux') {
     for (let q = 0, o = 0; q < E.length; q++, o += 4) {
-      const e = E[q]; if (G.zone[q] < 0 && (S.rooms.length || e < 1)) continue;
+      const e = E[q]; if (G.zone[q] < 0 && e < 1) { if (out) dark(o); continue; }
       let b = BANDS.length - 1; while (b && e < BANDS[b][0]) b--;
       let k = BRGB[b]; if (S.set.smooth && b < BANDS.length - 1) k = mix(k, BRGB[b + 1], (e - BANDS[b][0]) / (BANDS[b + 1][0] - BANDS[b][0]));
       d[o] = k[0]; d[o + 1] = k[1]; d[o + 2] = k[2]; d[o + 3] = 255;
@@ -239,15 +244,16 @@ function paintLight() {
   } else if (mode === 'eval') {
     const any = G.zones.length, base = baseGoal();
     for (let q = 0, o = 0; q < E.length; q++, o += 4) {
+      if (out && G.zone[q] < 0) { dark(o); continue; }
       let g = goalAt(q); if (!any && G.blk[q] < 0) g = E[q] >= 1 ? base : 0; // ganz ohne Wände: nur beleuchtete Fläche bewerten
       if (!(g > 0)) { if (G.blk[q] >= 0) { d[o] = d[o + 1] = d[o + 2] = 205; d[o + 3] = 255; } continue; }
       const k = ramp(EVAL, evalT(E[q], g)); d[o] = k[0]; d[o + 1] = k[1]; d[o + 2] = k[2]; d[o + 3] = 255;
     }
   } else {
-    const A = S.set.ambient, k = S.set.bright / 170;
+    const k = S.set.bright / 170;
     for (let q = 0, o = 0; q < E.length; q++, o += 4) {
-      const e = E[q], v = e > 0 ? (1 - A) * Math.pow(1 - Math.exp(-e * k), 1.15) / e : 0;
-      d[o] = 255 * (A + cr[q] * v); d[o + 1] = 255 * (A + cg[q] * v); d[o + 2] = 255 * (A * 1.06 + cb[q] * v); d[o + 3] = 255;
+      const e = E[q], A = out && G.zone[q] < 0 ? OUT_NIGHT[0] / 255 : S.set.ambient, v = e > 0 ? (1 - A) * Math.pow(1 - Math.exp(-e * k), 1.15) / e : 0;
+      d[o] = 255 * (A + cr[q] * v); d[o + 1] = 255 * (A + cg[q] * v); d[o + 2] = 255 * (A * (out && G.zone[q] < 0 ? 1.4 : 1.06) + cb[q] * v); d[o + 3] = 255;
     }
   }
   c.putImageData(im, 0, 0);
@@ -367,7 +373,7 @@ function paint(c, W, H, v, exp) {
     const m = paint.buf || (paint.buf = document.createElement('canvas')), r = exp ? 1 : devicePixelRatio || 1;
     m.width = Math.round(W * r); m.height = Math.round(H * r);
     const q = m.getContext('2d'); q.scale(r, r); q.imageSmoothingEnabled = true;
-    if (night) { const a = S.set.ambient * 255; q.fillStyle = `rgb(${a},${a},${a * 1.06})`; q.fillRect(0, 0, W, H); }
+    if (night || hasOut()) { const a = S.set.ambient * 255; q.fillStyle = `rgb(${hasOut() ? night ? OUT_NIGHT : OUT_MAP : [a, a, a * 1.06]})`; q.fillRect(0, 0, W, H); }
     q.drawImage(lightCv, s[0], s[1], w, h);
     c.save(); c.globalCompositeOperation = 'multiply'; c.drawImage(m, 0, 0, W, H); c.restore();
   }
@@ -397,7 +403,6 @@ function paint(c, W, H, v, exp) {
     let g = .25; while (g * v.k < 46 * z) g *= 2;
     for (let x = Math.ceil(Math.max(v.x, G.x0) / g) * g + g / 2; x < Math.min(v.x + W / v.k, G.x0 + G.nx * G.c); x += g)
       for (let y = Math.ceil(Math.max(v.y, G.y0) / g) * g + g / 2; y < Math.min(v.y + H / v.k, G.y0 + G.ny * G.c); y += g) {
-        if (S.rooms.length && scene.roomAt(x, y) < 0) continue;
         const nw = nearWall([x, y], 17 * z / v.k); if (nw || S.lights.some(l => !isLine(l) && Math.hypot(l.x - x, l.y - y) * v.k < 18 * z)) continue;
         const e = luxAt(x, y), q = cellAt(x, y); if (e == null || q < 0 || G.zone[q] < 0 && (e < 1 || mode === 'eval')) continue;
         const g0 = goalAt(q), white = mode === 'lux' ? e < 50 : g0 > 0 && Math.abs(evalT(e, g0)) > 1.6;
@@ -410,7 +415,8 @@ function paint(c, W, H, v, exp) {
     const picked = !exp && isSel(l), line = l.kind === 'line', z0 = scene.z(l), S0 = S.set.plane;
     const jobs = line ? [{ p: lightPos(l), at: h => lineOutline(l, z0, h) }] : scene.sources(l).map(s => ({ p: [s.x, s.y], s, at: h => coneOutline(s, h) }));
     /* Nur zeichnen, was das Licht erreicht: Teile des Umrisses hinter Wänden entfallen */
-    const seen = (p, h) => { let a = p, d = 0; if (line) l.pts.slice(1).forEach((b, i) => { const n = segNearest(p[0], p[1], l.pts[i], b); if (!i || n.d < d) { d = n.d; a = [n.x, n.y]; } }); else a = seen.from; return !scene.blocked(a[0], a[1], z0, p[0], p[1], h); };
+    const inside = hasOut() && zoneOf(l) >= 0;
+    const seen = (p, h) => { if (inside) { const q = cellAt(...p); if (q < 0 || G.zone[q] < 0) return false; } let a = p, d = 0; if (line) l.pts.slice(1).forEach((b, i) => { const n = segNearest(p[0], p[1], l.pts[i], b); if (!i || n.d < d) { d = n.d; a = [n.x, n.y]; } }); else a = seen.from; return !scene.blocked(a[0], a[1], z0, p[0], p[1], h); };
     const draw = (o, h) => (o.pieces || [[...o.pts, o.pts[0]]]).forEach(q => {
       let on = false; c.beginPath(); q.forEach(p => { if (!seen(p, h)) { on = false; return; } const k = toS(p, v); on ? c.lineTo(...k) : c.moveTo(...k); on = true; }); c.stroke();
     });
@@ -440,6 +446,11 @@ function paint(c, W, H, v, exp) {
     c.strokeStyle = night ? '#8db6ff' : '#1c5bd0'; c.lineWidth = 1.2; c.setLineDash([2, 4]); const a = toS([sw.x, sw.y], v);
     targetsOf(sw).flatMap(lampsOf).forEach(l => { const b = toS(lightPos(l), v); c.beginPath(); c.moveTo(...a); c.lineTo(...b); c.stroke(); c.setLineDash([]); c.beginPath(); c.arc(b[0], b[1], 13, 0, 7); c.stroke(); c.setLineDash([2, 4]); });
     c.setLineDash([]); c.lineWidth = 2; c.beginPath(); c.arc(a[0], a[1], 15, 0, 7); c.stroke();
+  });
+  if (!exp && hotGrp) S.lights.filter(l => l.grp === hotGrp).forEach(l => {
+    c.save(); c.strokeStyle = '#ffb000'; c.globalAlpha = .75;
+    if (isLine(l)) { path(c, l.pts, v, false); c.lineWidth = 14; c.lineCap = 'round'; c.stroke(); } else { const s = toS([l.x, l.y], v); c.lineWidth = 5; c.beginPath(); c.arc(s[0], s[1], 13, 0, 7); c.stroke(); }
+    c.restore();
   });
   S.lights.forEach(l => {
     if (!exp && isSel(l)) {
@@ -857,8 +868,29 @@ function refresh() {
   const L = selObjs('lights'), r = selObjs('rooms'), w = selObjs('walls'), d = selObjs('doors'), b = selObjs('blocks'), q = selObjs('switches');
   right.replaceChildren(...(L.length ? lightPanel(L) : r.length === 1 ? roomPanel(r[0]) : d.length === 1 ? doorPanel(d[0]) : b.length === 1 ? blockPanel(b[0]) : q.length === 1 ? switchPanel(q[0]) : w.length && w.length === sel.length ? wallPanel(w) : sel.length ? [sect('Auswahl', el('p', { class: 'note' }, `${sel.length} ${sel.length === 1 ? 'Element' : 'Elemente'} ausgewählt.`), btn('Löschen', removeSel, 'danger'))] : projectPanel()));
   right.scrollTop = top;
+  groupList();
   if (keep) { const n = [...right.querySelectorAll('[aria-label]')].find(q => q.getAttribute('aria-label') === keep && q.type === act.type); if (n) n.focus(); }
   redraw(); statusBar();
+}
+/* Gruppenliste, immer sichtbar. Beim Überfahren leuchten die Mitglieder im Plan auf */
+let hotGrp = null;
+const setHot = id => { if (hotGrp !== id) { hotGrp = id; redraw(); } };
+function groupList() {
+  const n = $('#groups'), act = document.activeElement, keep = n.contains(act) && act.getAttribute('aria-label'), old = n.querySelector('ul'), top = old ? old.scrollTop : 0; n.hidden = !S.lights.length;
+  if (hotGrp && !byId('groups', hotGrp)) hotGrp = null;
+  const cur = selGroup(), free = S.lights.filter(l => !l.grp), all = v => { S.lights.forEach(l => { l.on = v; }); commit(); };
+  const row = g => {
+    const M = members(g), names = [...new Set(M.map(l => l.name))], r = el('input', { type: 'range', min: 0, max: 100, step: 5, 'aria-label': g.name + ' dimmen' }), p = el('output', {}, Math.round(g.dim) + ' %'); r.value = g.dim;
+    r.addEventListener('input', () => { g.dim = +r.value; p.textContent = r.value + ' %'; redraw(true); }); r.addEventListener('change', () => commit());
+    const li = el('li', { class: cur === g ? 'on' : '' }, el('button', { class: 'name', 'aria-pressed': cur === g, 'aria-label': g.name + ' auswählen', title: names.join(', '), onclick: () => selLights(M) }, el('strong', {}, g.name), el('small', {}, `${M.length} × ${names.length === 1 ? names[0] : 'verschiedene Leuchten'}`)), power(() => isOn(g), v => setOn(g, v), g.name + ' schalten'), el('div', { class: 'dim' }, r, p));
+    li.addEventListener('mouseenter', () => setHot(g.id)); li.addEventListener('mouseleave', () => setHot(null)); return li;
+  };
+  n.replaceChildren(el('div', { class: 'head' }, el('h2', {}, 'Gruppen'), btn('Alles an', () => all(true)), btn('Alles aus', () => all(false))),
+    S.groups.length ? el('ul', {}, S.groups.map(row)) : el('p', { class: 'note' }, 'Noch keine Gruppen. Klicke Leuchten mit gedrückter Strg-Taste an und gib ihnen unten einen Gruppennamen.'),
+    S.groups.length && free.length ? btn(`${free.length} ${free.length === 1 ? 'Leuchte' : 'Leuchten'} ohne Gruppe auswählen`, () => selLights(free), 'free') : '',
+    live(el('p', { class: 'note' }), n => { const a = S.lights.filter(l => level(l, S) > 0); n.textContent = `${a.length} von ${S.lights.length} Leuchten an, etwa ${fmt(a.reduce((p, l) => p + wattOf(l) * level(l, S), 0), 0)} W`; }));
+  const ul = n.querySelector('ul'); if (ul) ul.scrollTop = top;
+  if (keep) { const k = [...n.querySelectorAll('[aria-label]')].find(q => q.getAttribute('aria-label') === keep); if (k) k.focus({ preventScroll: true }); }
 }
 /* Ein/Aus wie ein Lichtschalter */
 function power(get, set, name = 'Licht') {
@@ -1024,9 +1056,6 @@ function projectPanel() {
     field('Zu dunkel unter', () => s.lo, v => { s.lo = v; }, { unit: '%', min: 5, max: 95, step: 5, d: 0 }), field('Zu hell über', () => s.hi, v => { s.hi = v; }, { unit: '%', min: 110, max: 1000, smax: 600, step: 10, d: 0 }),
     el('h3', {}, 'Referenzwerte in Lux'), live(el('table'), n => n.replaceChildren(el('tr', {}, ['Nutzung', 'dunkel <', 'Richtwert', 'hell >'].map(h => el('th', {}, h))), ...Object.values(USES).map(([a, g]) => el('tr', {}, [a, Math.round(g * s.lo / 100), g, Math.round(g * s.hi / 100)].map(c => el('td', {}, String(c))))))),
     el('p', { class: 'note' }, 'Übliche Empfehlungen für Wohnräume. Für Arbeitsplätze gilt 500 Lux nach EN 12464-1.')));
-  if (S.lights.length) out.push(sect('Licht schalten', el('div', { class: 'row' }, btn('Alles an', () => { S.lights.forEach(l => { l.on = true; }); commit(); }), btn('Alles aus', () => { S.lights.forEach(l => { l.on = false; }); commit(); })),
-    S.groups.length ? el('div', { class: 'groups' }, S.groups.map(g => el('div', {}, btn([el('span', {}, g.name), el('small', {}, `${members(g).length} Leuchten` + (g.dim < 100 ? `, ${Math.round(g.dim)} %` : ''))], () => selLights(members(g))), power(() => isOn(g), v => setOn(g, v), g.name + ' schalten')))) : el('p', { class: 'note' }, 'Noch keine Gruppen. Leuchten mit gedrückter Strg-Taste anklicken und dann gruppieren.'),
-    live(el('p', { class: 'note' }), n => { const a = S.lights.filter(l => level(l, S) > 0); n.textContent = `${a.length} von ${S.lights.length} Leuchten an, etwa ${fmt(a.reduce((p, l) => p + wattOf(l) * level(l, S), 0), 0)} W`; })));
   if (S.rooms.length) out.push(sect('Räume', el('table', {}, el('tr', {}, el('th', {}, 'Raum'), el('th', {}, 'Mittel'), el('th', {}, 'Richtwert')),
     S.rooms.map((r, i) => el('tr', {}, el('td', {}, btn(r.name, () => { sel = [{ kind: 'rooms', id: r.id }]; refresh(); })), live(el('td'), n => { n.textContent = R.stats[i] ? Math.round(R.stats[i].avg) + ' lx' : ''; }), el('td', {}, goalOf(r) + ' lx')))),
     live(el('p', { class: 'note' }), n => { n.textContent = `${S.lights.length} Leuchten, ${fmt(S.lights.reduce((a, l) => a + wattOf(l), 0), 1)} W Anschlussleistung`; })));
