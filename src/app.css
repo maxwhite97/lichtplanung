@@ -61,6 +61,7 @@ aside{overflow-y:auto;scrollbar-width:thin;flex:none}
 #groups .name{display:flex;align-items:center;gap:7px;border:0;background:none;padding:4px;text-align:left;white-space:normal;min-width:0}
 #groups .name::before{content:"";flex:none;width:6px;height:6px;margin:0 2px;border:solid var(--mut);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg)}
 #groups .name[aria-expanded=true]::before{transform:rotate(45deg)}
+#groups h2 .name{font:inherit;color:inherit;padding:0;cursor:pointer}#groups .head small{color:var(--mut);white-space:nowrap}#groups.shut{padding:7px 12px}#groups.shut .head{margin:0}
 #groups .body{grid-column:1/-1;padding:0 0 7px 21px}#groups .body button{padding:2px 8px;font-size:12px;margin-top:4px}
 #groups .free{border:0;background:none;color:var(--blue);padding:6px 0 0;text-align:left;font-size:12px}#groups .free:hover{text-decoration:underline}
 aside section{padding:12px;border-bottom:1px solid var(--line)}

@@ -42,6 +42,11 @@ const LIB = [
     { lib: 'led', name: 'LED-Streifen', kind: 'line', ang: 120, lm: 1000, w: 10 },
     { lib: 'ledhell', name: 'LED-Lichtlinie, hell', kind: 'line', ang: 110, lm: 2000, w: 20, cct: 3000 },
     { lib: 'schiene', name: 'Stromschiene, 3 Strahler', kind: 'track', ang: 36, lm: 700, w: 8, drop: .15, heads: [{ tilt: 0, rot: 90 }, { tilt: 0, rot: 90 }, { tilt: 0, rot: 90 }] }]],
+  ['LED-Röhren', [
+    { lib: 'roehre60', name: 'LED-Röhre 60 cm', kind: 'area', tube: 1, sx: .6, sy: .03, ang: 150, lm: 900, w: 8, cct: 4000, drop: .08 },
+    { lib: 'roehre120', name: 'LED-Röhre 120 cm', kind: 'area', tube: 1, sx: 1.2, sy: .03, ang: 150, lm: 1800, w: 15, cct: 4000, drop: .08 },
+    { lib: 'roehre150', name: 'LED-Röhre 150 cm', kind: 'area', tube: 1, sx: 1.5, sy: .03, ang: 150, lm: 2400, w: 20, cct: 4000, drop: .08 },
+    { lib: 'roehre2', name: 'Doppelröhre 150 cm', kind: 'area', tube: 2, sx: 1.5, sy: .1, ang: 150, lm: 4800, w: 40, cct: 4000, drop: .08 }]],
   ['Wand- und Stehleuchten', [
     { lib: 'wandud', name: 'Wandleuchte auf/ab', kind: 'wall', ang: 60, lm: 700, w: 8, mount: 'abs', z: 1.8, up: .5 },
     { lib: 'wand', name: 'Wandleuchte nach unten', kind: 'wall', ang: 90, lm: 500, w: 6, mount: 'abs', z: 1.8 },
@@ -55,6 +60,7 @@ function makeLight(lib, x, y) {
   if (isLine(l)) { delete l.x; delete l.y; }
   return l;
 }
+const tubeEnds = l => [-1, 1].map(s => [l.x + s * l.sx / 2 * Math.cos(l.rot * RAD), l.y + s * l.sx / 2 * Math.sin(l.rot * RAD)]);
 const USES = { wohnen: ['Wohnzimmer', 150], ess: ['Esszimmer', 200], kueche: ['Küche', 300], bad: ['Bad', 200], schlaf: ['Schlafzimmer', 100], kind: ['Kinderzimmer', 200], flur: ['Flur, Treppe', 100], buero: ['Arbeitszimmer, Büro', 500], werk: ['Werkstatt, Hobbyraum', 300], neben: ['Abstellraum, Keller', 100] };
 
 const goalOf = r => r.goal ?? (USES[r.use] || USES.wohnen)[1];
@@ -65,11 +71,15 @@ const BLOCKS = {
   rund: { name: 'Runder Tisch', w: 1.2, d: 1.2, h: .75, goal: 300, round: true },
   couch: { name: 'Couchtisch', w: 1.1, d: .6, h: .45, goal: 150 },
   schrank: { name: 'Schrank', w: 1.2, d: .6, h: 2, goal: 0 },
-  frei: { name: 'Block', w: 1, d: 1, h: 1, goal: 0 }
+  frei: { name: 'Block', w: 1, d: 1, h: 1, goal: 0 },
+  treppe: { name: 'Treppe', stair: 'gerade', lw: .9, goal: 100 },
+  treppel: { name: 'L-Treppe', stair: 'l', lw: .9, goal: 100 },
+  treppeu: { name: 'U-Treppe', stair: 'u', lw: .9, goal: 100 },
+  wendel: { name: 'Wendeltreppe', stair: 'wendel', round: true, lw: .9, goal: 100 }
 };
 
 /* ===== Zustand ===== */
-const blank = () => ({ v: 1, name: 'Mein Projekt', set: { h: 2.5, plane: 0, mf: 1, snap: .05, ambient: .2, bright: 1, refl: true, showO: true, smooth: false, use: 'wohnen', goal: null, lo: 50, hi: 250, cut3: 100, plan3: true, amb3: .05 }, bg: null, rooms: [], walls: [], doors: [], lights: [], groups: [], switches: [], blocks: [] });
+const blank = () => ({ v: 1, name: 'Mein Projekt', set: { h: 2.5, plane: 0, mf: 1, snap: .05, ambient: .2, bright: 1, refl: true, showO: true, smooth: false, use: 'wohnen', goal: null, lo: 50, hi: 250, cut3: 100, plan3: true, amb3: .05, ceil3: 'glass' }, bg: null, rooms: [], walls: [], doors: [], lights: [], groups: [], switches: [], blocks: [] });
 const KINDS = ['rooms', 'walls', 'doors', 'blocks', 'lights', 'switches'];
 let S = blank();
 const imgs = {}; // Bilddaten getrennt vom Zustand, damit der Verlauf klein bleibt: id -> {url, img}
@@ -158,39 +168,117 @@ async function loadProject(p) {
 
 /* ===== Berechnung mit Zwischenspeicher je Leuchte ===== */
 let scene, G, gKey = '', cache = new Map(), R = null, lightCv = document.createElement('canvas');
-function contentBounds() {
+function contentBounds(calc) { // calc: nur der Bereich, in dem Licht gerechnet wird, ohne den Rand des hochgeladenen Plans
   const p = [];
   S.rooms.forEach(r => p.push(...r.pts)); S.walls.forEach(w => p.push(w.a, w.b)); S.blocks.forEach(b => p.push(...blockPoly(b))); S.switches.forEach(s => p.push([s.x, s.y]));
   const m = S.rooms.length ? .3 : 3;
   S.lights.forEach(l => (isLine(l) ? l.pts : [[l.x, l.y]]).forEach(q => p.push([q[0] - m, q[1] - m], [q[0] + m, q[1] + m])));
-  if (S.bg) p.push([S.bg.x, S.bg.y], [S.bg.x + S.bg.w * S.bg.mpp, S.bg.y + S.bg.h * S.bg.mpp]);
+  if (S.bg && !(calc && (S.walls.length || S.rooms.length))) p.push([S.bg.x, S.bg.y], [S.bg.x + S.bg.w * S.bg.mpp, S.bg.y + S.bg.h * S.bg.mpp]);
   return p.length ? bbox(p) : { x0: 0, y0: 0, x1: 8, y1: 6 };
 }
+/* Licht fällt auch nach draußen: so weit um die Wohnung und um Leuchten im Freien wird gerechnet */
+const AROUND = 5;
+function lightBounds() {
+  const b = contentBounds(true), p = [...(S.doors.length || S.walls.length ? [...S.rooms.flatMap(r => r.pts), ...S.walls.flatMap(w => [w.a, w.b])] : []), ...S.lights.filter(l => !S.rooms.some(r => inPoly(...lightPos(l), r.pts))).flatMap(l => S.walls.length ? [] : isLine(l) ? l.pts : [[l.x, l.y]])];
+  b.area = (b.x1 - b.x0) * (b.y1 - b.y0); if (!S.lights.length || !p.length) return b;
+  const o = bbox(p); b.x0 = Math.min(b.x0, o.x0 - AROUND); b.y0 = Math.min(b.y0, o.y0 - AROUND); b.x1 = Math.max(b.x1, o.x1 + AROUND); b.y1 = Math.max(b.y1, o.y1 + AROUND); return b;
+}
+/* Sitzt eine Leuchte genau auf einer Wandlinie, zählt für draußen ein Punkt auf der Raumseite. Sonst schiene sie durch die Wand */
+function outFrom(l, x, y) {
+  if (l.kind === 'wall') return [x + Math.cos(l.rot * RAD) * .1, y + Math.sin(l.rot * RAD) * .1];
+  const on = S.walls.some(w => segNearest(x, y, w.a, w.b).d < .03) || S.rooms.some(r => r.pts.some((a, i) => segNearest(x, y, a, r.pts[(i + 1) % r.pts.length]).d < .03));
+  if (on) for (let k = 0; k < 8; k++) { const p = [x + .15 * Math.cos(k * Math.PI / 4), y + .15 * Math.sin(k * Math.PI / 4)], q = cellAt(...p); if (q >= 0 && G.zone[q] >= 0) return p; }
+  return [x, y];
+}
+/* Streulicht, das durch Fenster, Türen und Lücken nach draußen scheint: Die Öffnung leuchtet wie eine matte Fläche, so hell wie das Streulicht im Raum dahinter.
+   Je Öffnung ein Schritt, Ergebnis true = fertig. Hängt nur vom Grundriss ab */
+function glowStep() {
+  const O = G.og || (G.og = { n: 0, list: [], open: [...S.doors.filter(d => !d.shut).map(d => ({ x: d.x, y: d.y, rot: d.rot, w: d.w, z: d.z || 0, h: d.h })), ...(G.gaps || []).map(([a, b]) => ({ x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, rot: Math.atan2(b[1] - a[1], b[0] - a[0]) / RAD, w: Math.hypot(b[0] - a[0], b[1] - a[1]), z: 0, h: S.set.h }))].filter(d => d.w > .15) });
+  if (O.n >= O.open.length) return true;
+  const d = O.open[O.n++], w = nearWall([d.x, d.y], .1), t = w && w.t || .07, c = Math.cos(d.rot * RAD), s = Math.sin(d.rot * RAD); if (!G.zones.length || winSide(d, t) === null) return false;
+  const off = t / 2 + .12, q0 = cellAt(d.x - s * off, d.y + c * off), side = q0 >= 0 && G.zone[q0] >= 0 ? -1 : 1, nx = -s * side, ny = c * side, at = [], g = new Map(); // (nx, ny) zeigt nach draußen
+  for (const u of [-.3, 0, .3]) { const q = cellAt(d.x + c * u * d.w - nx * (off + .2), d.y + s * u * d.w - ny * (off + .2)); if (q >= 0 && G.zone[q] >= 0) at.push(q); }
+  const m = Math.max(3, Math.min(12, Math.ceil(d.w / .35))), rows = 4, dA = d.w / m * (d.h - d.z) / rows, z = Array.from({ length: rows }, (_, k) => d.z + (k + .5) / rows * (d.h - d.z)), P = Array.from({ length: m }, (_, k) => { const u = ((k + .5) / m - .5) * d.w; return [d.x + c * u + nx * (t / 2 + .02), d.y + s * u + ny * (t / 2 + .02)]; });
+  const views = P.map(p => scene.view(p[0], p[1], false)), I = v => clamp(Math.floor((v - G.x0) / G.c), 0, G.nx - 1), J = v => clamp(Math.floor((v - G.y0) / G.c), 0, G.ny - 1), D = AROUND + d.w / 2;
+  for (let j = J(d.y - D); j <= J(d.y + D); j++) for (let i = I(d.x - D); i <= I(d.x + D); i++) {
+    const q = j * G.nx + i; if (G.zone[q] >= 0) continue; const x = G.x0 + (i + .5) * G.c, y = G.y0 + (j + .5) * G.c; if ((x - d.x) * nx + (y - d.y) * ny < t / 2) continue;
+    let e = 0; P.forEach((p, k) => {
+      const dx = x - p[0], dy = y - p[1], n = Math.max(.02, dx * nx + dy * ny); let f = 0;
+      for (const v of z) { const dh = v - G.h[q]; if (dh > 0) { const r = dx * dx + dy * dy + dh * dh; f += n * dh / (r * r + 1e-3); } }
+      if (f * dA > 2e-4 && !scene.blocked(p[0], p[1], 1e4, x, y, 1e4, true, views[k])) e += f * dA / Math.PI;
+    });
+    if (e > 5e-4) g.set(q, Math.min(.5, e));
+  }
+  if (at.length) O.list.push({ at, q: Int32Array.from(g.keys()), w: Float32Array.from(g.values()) }); return false;
+}
+/* Am Rand des gerechneten Bereichs läuft das Bild weich aus */
+function edgeFade(q) {
+  if (G.zone[q] >= 0) return 1; const i = q % G.nx, j = (q - i) / G.nx, t = Math.min(1, Math.min(i, j, G.nx - 1 - i, G.ny - 1 - j) * G.c / 1.5); return t * t * (3 - 2 * t);
+}
 /* Reicht ein Block bis zur Decke, hat er keine beleuchtete Oberseite */
-const isTall = b => b.h >= scene.ceiling(b.x, b.y) - .05, tallAt = q => q >= 0 && G.blk[q] >= 0 && G.tall[G.blk[q]];
-function recalc() {
-  const fast = !!drag, coarse = drag && drag.geo ? 2.5 : 1, b = contentBounds();
+const isTall = b => b.h >= scene.ceiling(b.x, b.y) - .05, tallAt = q => q >= 0 && G.sol[q] >= 0 && G.solTall[G.sol[q]];
+/* Beiträge einer Leuchte: Boden d, Wände w, Decke u. Jeder wird erst gerechnet, wenn er gebraucht wird */
+function lampCalc(M, l, fast, wall, ceil, until) { // until: Zeitgrenze, lange Leuchten werden dann in Teilen gerechnet. Fertig, wenn c.done
+  const { name, w, cct, dim, on, grp, ...phys } = l, kk = JSON.stringify(phys); let c = M.get(l.id);
+  if (!c || c.k !== kk || (c.fast && !fast)) c = { k: kk, fast: fast && (l.kind === 'line' || l.kind === 'area'), cones: new Map() };
+  M.set(l.id, c); c.done = true; if (!(level(l, S) > 0)) return c;
+  const n = scene.sources(l, fast, 1).length, late = () => until && performance.now() > until, stop = () => { c.done = false; return c; }, N = until ? 3 : 1e9;
+  if (!c.d) { c.d = []; c.nd = 0; }
+  while (c.nd < n) { if (late()) return stop(); c.d.push(scene.contrib(l, G, fast, zoneOf(l) >= 0, c.nd, c.nd + N)); c.nd += N; }
+  if (wall) { if (!c.w) c.nw = 0; while (c.nw < 2 * n) { if (late()) return stop(); c.w = wallContrib(l, fast, c.nw, c.nw + N, c.w); c.nw += N; } } // 2 n: Anteil nach unten und nach oben
+  if (ceil && c.u === undefined) { if (late()) return stop(); c.u = ceilContrib(l, fast); }
+  return c;
+}
+const setTall = () => { G.tall = S.blocks.map(b => !b.stair && isTall(b)); G.solTall = scene.blocks.map(k => k.h >= scene.ceiling((k.b.x0 + k.b.x1) / 2, (k.b.y0 + k.b.y1) / 2) - (k.stair ? .45 : .05)); }; // oberste Stufen liegen schon in der Deckenöffnung
+/* Nach einer Änderung am Grundriss erscheint sofort ein grobes Ergebnis. Das genaue entsteht danach in kurzen Schritten,
+   zwischen denen das Programm bedienbar bleibt, und ersetzt das grobe, sobald es fertig ist */
+let fine = null, sig = '', look = '';
+function stepFine() {
+  const F = fine; if (!F) return; if (drag) { F.t = setTimeout(stepFine, 80); return; }
+  const keep = [scene, G], t0 = performance.now(), in3 = is3(), wall = in3 || S.set.refl; let left = false;
+  try {
+    scene = F.scene; if (F.G) G = F.G; else { G = F.G = makeGrid(scene, F.b, 1); setTall(); }
+    for (const l of S.lights) { if (performance.now() - t0 > 14 || !lampCalc(F.cache, l, false, wall, in3, t0 + 14).done) { left = true; break; } }
+    if (!left && wall && !G.b3 && G.zones.length) { if (performance.now() - t0 > 6) left = true; else G.b3 = bounceGrid(false); }
+    while (!left && wall && !glowStep()) if (performance.now() - t0 > 14) left = true;
+  } finally { [scene, G] = keep; }
+  if (left) { F.t = setTimeout(stepFine, 0); return; }
+  useFine(); recalc(); derive(); renderLegend(); redraw();
+}
+function useFine() { ({ scene, G, cache, key: gKey } = fine); fine = null; sig = ''; }
+function dropFine() { if (fine) clearTimeout(fine.t); fine = null; }
+function recalc(now) { // now: sofort das genaue Ergebnis, für Bilder und Listen
+  if (!is3() && (peek || hoverAt)) { peek = null; endHover(); }
+  let coarse = drag && drag.geo ? 2.5 : 1, fast = !!drag; const b = lightBounds();
   for (const k of ['x0', 'y0']) b[k] = Math.floor(b[k] - .1); for (const k of ['x1', 'y1']) b[k] = Math.ceil(b[k] + .1);
   const P = is3() && S.set.plane ? { ...S, set: { ...S.set, plane: 0 } } : S; // in 3D liegt die Lichtkarte immer auf dem Boden
-  const key = JSON.stringify([b, coarse, S.rooms.map(r => [r.pts, r.h]), S.walls, S.doors, S.blocks.map(q => [q.x, q.y, q.w, q.d, q.h, q.rot, q.round]), P.set.plane, S.set.mf, S.set.h]);
-  if (key !== gKey) { scene = new Scene(P); G = makeGrid(scene, b, coarse); gKey = key; cache.clear(); }
+  const keyOf = coarse => JSON.stringify([b, coarse, S.rooms.map(r => [r.pts, r.h]), S.walls, S.doors, S.blocks.map(q => [q.x, q.y, q.w, q.d, q.h, q.rot, q.round, q.stair, q.stg, q.lw, q.flip, q.hole]), P.set.plane, S.set.mf, S.set.h]);
+  let key = keyOf(coarse);
+  if (coarse > 1 || key === gKey) dropFine();
+  else if (now || !R || !S.lights.length) { if (fine && fine.key !== key) dropFine(); if (fine && fine.G) { clearTimeout(fine.t); useFine(); } else dropFine(); }
+  else {
+    if (!fine || fine.key !== key) { dropFine(); fine = { key, b, scene: new Scene(P), G: null, cache: new Map(), t: setTimeout(stepFine, 150) }; }
+    coarse = 2.5; fast = true; key = keyOf(coarse);
+  }
+  if (key !== gKey) { scene = new Scene(P); G = makeGrid(scene, b, coarse); setTall(); gKey = key; cache.clear(); }
   else { scene.S = P; scene.rooms.forEach((q, i) => q.r = S.rooms[i]); }
-  G.tall = S.blocks.map(isTall);
+  // Auswählen, Umbenennen und Ähnliches ändert am Licht nichts
+  const s = JSON.stringify([gKey, fast, is3(), peek, S.set.refl, S.set.lo, S.set.hi, S.set.goal, S.set.use, S.lights, S.groups.map(g => [g.id, g.dim]), S.rooms.map(r => [r.rho, r.use, r.goal]), S.blocks.map(q => q.goal)]), k = JSON.stringify([mode, S.set]);
+  if (s === sig && R) { if (k !== look) { look = k; paintLight(); } return; }
+  sig = s; look = k;
   const N = G.nx * G.ny, E = new Float32Array(N), cr = new Float32Array(N), cg = new Float32Array(N), cb = new Float32Array(N);
   const next = new Map();
   const stats = G.zones.map(z => ({ area: z.area, flux: 0, watt: 0, n: 0, sum: 0, min: Infinity, max: 0, count: 0 }));
-  const refl = is3() || S.set.refl, rest = [], wall = is3() || (refl && !fast) ? [0, 0, 0, 0].map(() => new Float32Array(wallModel().size)) : null;
+  const refl = is3() || S.set.refl, rest = [], ceil = is3() ? [0, 0, 0, 0].map(() => new Float32Array(ceilModel().pts.length)) : null, wall = is3() || (refl && !fast) ? [0, 0, 0, 0].map(() => new Float32Array(wallModel().size)) : null;
   for (const l of S.lights) {
-    let land = 0; const zi = zoneOf(l), { name, w, cct, dim, on, grp, ...phys } = l, kk = JSON.stringify(phys), lv = level(l, S);
-    let c = cache.get(l.id);
-    if (!c || c.k !== kk || (c.fast && !fast)) c = { k: kk, fast: fast && (l.kind === 'line' || l.kind === 'area'), d: scene.contrib(l, G, fast) };
-    next.set(l.id, c);
-    const { X0, Y0, w: W, h: H, a } = c.d, [r, g, bl] = cctRgb(l.cct);
-    if (lv > 0) for (let j = 0; j < H; j++) for (let i = 0, p = j * W, q = (Y0 + j) * G.nx + X0; i < W; i++, p++, q++) {
-      const e = a[p] * lv; if (e && (zi < 0 || G.zone[q] >= 0)) { // Licht von innen endet an der Außenwand
-        land += e; E[q] += e; cr[q] += e * r; cg[q] += e * g; cb[q] += e * bl; }
+    let land = 0; const zi = zoneOf(l), lv = level(l, S), c = lampCalc(cache, l, fast, wall, ceil); next.set(l.id, c);
+    const [r, g, bl] = cctRgb(l.cct);
+    if (lv > 0) for (const { X0, Y0, w: W, h: H, a } of c.d) for (let j = 0; j < H; j++) for (let i = 0, p = j * W, q = (Y0 + j) * G.nx + X0; i < W; i++, p++, q++) {
+      const e = a[p] * lv; if (e) { if (zi < 0 || G.zone[q] >= 0) land += e; // was nach draußen fällt, kommt nicht als Streulicht zurück
+        E[q] += e; cr[q] += e * r; cg[q] += e * g; cb[q] += e * bl; }
     }
-    if (wall && lv > 0) { if (!c.w) c.w = wallContrib(l, fast); land += addWall(wall, c.w, lv, [r, g, bl], zi) / (G.c * G.c); }
+    if (wall && lv > 0) { land += addWall(wall, c.w, lv, [r, g, bl]) / (G.c * G.c); }
+    if (ceil && lv > 0) { if (c.u) c.u.forEach((v, p) => { const e = v * lv; if (e) { ceil[0][p] += e; ceil[1][p] += e * r; ceil[2][p] += e * g; ceil[3][p] += e * bl; } }); }
     if (zi >= 0) {
       const f = fluxOf(l) * lv;
       if (refl) { const v = Math.max(0, f * S.set.mf - land * G.c * G.c); rest.push({ p: lightPos(l), z: zi, v: [v, v * r, v * g, v * bl] }); }
@@ -199,24 +287,27 @@ function recalc() {
   }
   cache = next;
   const amb = refl ? bounce3([E, cr, cg, cb], rest, wall, coarse > 1) : null; // örtlich verteiltes Streulicht, auch durch offene Türen
+  if (amb && G.zones.length) { while (!glowStep()); for (const { at, q, w } of G.og.list) [E, cr, cg, cb].forEach((F, t) => { const v = at.reduce((s, p) => s + amb[t][p], 0) / at.length; for (let k = 0; k < q.length; k++) F[q[k]] += v * w[k]; }); }
   const top = S.blocks.map(() => ({ n: 0, sum: 0, min: Infinity, max: 0 })), ev = { n: 0, lo: 0, hi: 0 }, lo = S.set.lo / 100, hi = S.set.hi / 100;
   for (let q = 0; q < N; q++) {
     const zi = G.zone[q], bi = G.blk[q];
-    if (bi >= 0 && G.tall[bi]) { E[q] = cr[q] = cg[q] = cb[q] = 0; continue; }
+    const high = tallAt(q); if (high && !S.blocks[bi].stair) { E[q] = cr[q] = cg[q] = cb[q] = 0; continue; }
     if (zi >= 0) {
       if (amb) { E[q] += amb[0][q]; cr[q] += amb[1][q]; cg[q] += amb[2][q]; cb[q] += amb[3][q]; }
-      tally(stats[zi], E[q]);
+      if (high) continue; tally(stats[zi], E[q]);
       const g = goalAt(q); if (g > 0) { ev.n++; if (E[q] < g * lo) ev.lo++; else if (E[q] > g * hi) ev.hi++; }
     }
-    if (bi >= 0) tally(top[bi], E[q]);
+    if (bi >= 0 && !high) tally(top[bi], E[q]);
   }
   for (const s of [...stats, ...top]) { s.avg = s.n ? s.sum / s.n : 0; if (!s.n) s.min = 0; }
-  R = { E, cr, cg, cb, stats, top, ev, amb, wall };
+  const far = { x0: 1e9, y0: 1e9, x1: -1e9, y1: -1e9 }; // sichtbar beleuchteter Bereich draußen, für das exportierte Bild
+  if (G.zones.length) for (let q = 0; q < N; q++) if (G.zone[q] < 0 && E[q] >= 5) { const i = q % G.nx, x = G.x0 + i * G.c, y = G.y0 + (q - i) / G.nx * G.c; far.x0 = Math.min(far.x0, x); far.x1 = Math.max(far.x1, x); far.y0 = Math.min(far.y0, y); far.y1 = Math.max(far.y1, y); }
+  R = { E, cr, cg, cb, stats, top, ev, amb, wall, ceil, far };
   paintLight();
 }
 function tally(s, e) { s.n++; s.sum += e; if (e < s.min) s.min = e; if (e > s.max) s.max = e; }
 const baseGoal = () => goalOf(S.set);
-function goalAt(q) { const bi = G.blk[q], zi = G.zone[q]; return bi >= 0 ? G.tall[bi] ? 0 : S.blocks[bi].goal : zi < 0 ? 0 : S.rooms.length ? goalOf(S.rooms[zi]) : baseGoal(); }
+function goalAt(q) { const bi = G.blk[q], zi = G.zone[q]; return bi >= 0 ? tallAt(q) ? 0 : S.blocks[bi].goal : zi < 0 ? 0 : S.rooms.length ? goalOf(S.rooms[zi]) : baseGoal(); }
 function zoneOf(l) {
   const p = lightPos(l); if (S.rooms.length) return scene.roomNear(...p);
   const at = (x, y) => { const q = cellAt(x, y); return q < 0 ? -1 : G.zone[q]; }, D = .15;
@@ -228,8 +319,8 @@ function zoneOf(l) {
 const OUT_NIGHT = [17, 19, 24], OUT_MAP = [62, 70, 77], hasOut = () => G.zones.length > 0;
 /* Höhe der beleuchteten Fläche unter einem Punkt: Block oder Messebene */
 function surfaceAt(p) {
-  let b = null; S.blocks.forEach(q => { if ((!b || q.h > b.h) && inPoly(p[0], p[1], blockPoly(q))) b = q; });
-  return b && b.h > S.set.plane ? { h: b.h, b } : { h: S.set.plane, b: null };
+  let b = null; scene.blocks.forEach(q => { if ((!b || q.h > b.h) && inPoly(p[0], p[1], q.p)) b = q; });
+  return b && b.h > S.set.plane ? { h: b.h, b: S.blocks[b.i] } : { h: S.set.plane, b: null };
 }
 /* Hell-Dunkel-Farben: Schwarz = zu dunkel, Grün = passend, Rot = zu hell. t = ±1 liegt genau auf den Grenzwerten */
 const EVAL = [[-2.4, [0, 0, 0]], [-1.6, [3, 6, 4]], [-1.2, [14, 34, 20]], [-.9, [36, 88, 48]], [-.35, [84, 184, 96]], [.4, [84, 184, 96]], [.7, [158, 186, 84]], [.92, [222, 180, 66]], [1.06, [226, 120, 52]], [1.25, [212, 52, 40]], [2.4, [160, 14, 20]]];
@@ -263,7 +354,7 @@ function paintLight() {
   else {
     const k = S.set.bright / 170;
     for (let q = 0, o = 0; q < E.length; q++, o += 4) {
-      const e = E[q], A = out && G.zone[q] < 0 ? OUT_NIGHT[0] / 255 : S.set.ambient, v = e > 0 ? (1 - A) * Math.pow(1 - Math.exp(-e * k), 1.15) / e : 0;
+      const fd = edgeFade(q), e = E[q] * fd, A = out && G.zone[q] < 0 ? OUT_NIGHT[0] / 255 : S.set.ambient, v = e > 0 ? (1 - A) * Math.pow(1 - Math.exp(-e * k), 1.15) / e * fd : 0;
       d[o] = 255 * (A + cr[q] * v); d[o + 1] = 255 * (A + cg[q] * v); d[o + 2] = 255 * (A * (out && G.zone[q] < 0 ? 1.4 : 1.06) + cb[q] * v); d[o + 3] = 255;
     }
   }
@@ -271,7 +362,7 @@ function paintLight() {
 }
 function renderLegend() {
   const L = $('#legend'), m = S.lights.length ? mode : ''; L.replaceChildren();
-  if (is3()) L.append(el('div', {}, 'Ziehen dreht, rechte Maustaste verschiebt, Mausrad zoomt.'), S.lights.length && !S.lights.some(l => level(l, S) > 0) ? el('b', { style: 'margin:4px 0 0' }, 'Alle Leuchten sind aus, zu sehen ist nur das Umgebungslicht.') : '');
+  if (is3()) L.append(el('div', {}, cam.inside ? 'Ziehen schaut sich um, W, A, S, D zum Gehen, Umschalt für schneller.' : 'Ziehen dreht, rechte Maustaste verschiebt, Mausrad zoomt. W, A, S, D: durch die Wohnung gehen.'), S.lights.length && !S.lights.some(l => level(l, S) > 0) ? el('b', { style: 'margin:4px 0 0' }, 'Alle Leuchten sind aus, zu sehen ist nur das Umgebungslicht.') : '');
   if (m === 'lux') {
     const bar = S.set.smooth ? el('i', { class: 'grad', style: `background:linear-gradient(90deg,${BANDS.map((b, i) => `${b[1]} ${i / BANDS.length * 100}%`)})` }) : null;
     L.append(el('b', {}, 'Beleuchtungsstärke in Lux'), bar || '', el('div', { class: 'scale' }, BANDS.map(b => el('div', {}, bar ? null : el('i', { style: 'background:' + b[1] }), b[0] === 1000 ? '1000+' : String(b[0])))));
@@ -327,7 +418,7 @@ function symbol(c, l, v, z = 1) {
     else pointsAlong(l.pts, l.heads.length).forEach((p, i) => { const s = toS(p, v), h = l.heads[i]; c.lineWidth = 1.5 * z; if (h.tilt) arrow(s[0], s[1], h.rot, 5 * z); circ(s[0], s[1], 5 * z); });
   } else {
     const [x, y] = toS([l.x, l.y], v); c.translate(x, y);
-    if (l.kind === 'area') { c.rotate(l.rot * RAD); const a = Math.max(10 * z, l.sx * v.k), b = Math.max(10 * z, l.sy * v.k); c.beginPath(); c.rect(-a / 2, -b / 2, a, b); c.fill(); c.stroke(); }
+    if (l.kind === 'area') { c.rotate(l.rot * RAD); const a = Math.max(10 * z, l.sx * v.k), b = Math.max((l.tube === 1 ? 5 : 10) * z, l.sy * v.k); c.beginPath(); c.rect(-a / 2, -b / 2, a, b); c.fill(); c.stroke(); if (l.tube === 2) { c.beginPath(); c.moveTo(-a / 2, 0); c.lineTo(a / 2, 0); c.stroke(); } }
     else if (l.kind === 'wall') { c.rotate(l.rot * RAD); c.beginPath(); c.arc(0, 0, 8 * z, -Math.PI / 2, Math.PI / 2); c.closePath(); c.fill(); c.stroke(); }
     else if (l.kind === 'round') { const r = Math.max(8 * z, l.sx / 2 * v.k); circ(0, 0, r); if (l.drop > .2) circ(0, 0, r * .35); }
     else if (l.kind === 'stand') { circ(0, 0, 8 * z); c.beginPath(); c.moveTo(-5 * z, -5 * z); c.lineTo(5 * z, 5 * z); c.moveTo(5 * z, -5 * z); c.lineTo(-5 * z, 5 * z); c.stroke(); }
@@ -336,6 +427,16 @@ function symbol(c, l, v, z = 1) {
       if (l.box) { c.beginPath(); c.rect(-7 * z, -7 * z, 14 * z, 14 * z); c.fill(); c.stroke(); } else circ(0, 0, 7 * z);
       c.fillStyle = '#1b2329'; c.beginPath(); c.arc(0, 0, 1.8 * z, 0, 7); c.fill();
     }
+  }
+  c.restore();
+}
+/* Stufen und Lauflinie, der Pfeil zeigt nach oben */
+function stairSymbol(c, b, v, z) {
+  const T = stairSteps(b); c.save(); c.fillStyle = c.strokeStyle; c.lineWidth = .8 * z; T.forEach(t => { path(c, t.p, v); c.stroke(); });
+  const L = T.map(({ p }) => { const q = b.stair === 'wendel' ? p.slice(1, 4) : p, m = [0, 1].map(k => q.reduce((s, a) => s + a[k], 0) / q.length); return toS(b.stair === 'wendel' ? [b.x + (m[0] - b.x) * .66, b.y + (m[1] - b.y) * .66] : m, v); });
+  if (L.length > 1) {
+    const e = L[L.length - 1], a = Math.atan2(e[1] - L[L.length - 2][1], e[0] - L[L.length - 2][0]), r = 7 * z; c.lineWidth = 1.5 * z; c.beginPath(); L.forEach((p, i) => i ? c.lineTo(...p) : c.moveTo(...p));
+    for (const s of [2.6, -2.6]) { c.moveTo(...e); c.lineTo(e[0] + Math.cos(a + s) * r, e[1] + Math.sin(a + s) * r); } c.stroke(); c.beginPath(); c.arc(...L[0], 2.5 * z, 0, 7); c.fill();
   }
   c.restore();
 }
@@ -367,7 +468,7 @@ function lineOutline(l, z, plane) {
   return { pieces, wide: 2 * r, pts: pieces.flat() };
 }
 /* Ohne Leuchten und beim Zeichnen bleibt der Plan hell, sonst wäre er schlecht zu erkennen */
-const shownMode = exp => !S.lights.length || !exp && (['rect', 'poly', 'wall', 'door', 'ref'].includes(tool) || blockTool()) ? 'plan' : mode;
+const shownMode = exp => !S.lights.length || !exp && (['rect', 'poly', 'wall', 'door', 'win', 'winfull', 'ref'].includes(tool) || blockTool()) ? 'plan' : mode;
 function paint(c, W, H, v, exp) {
   const mode = shownMode(exp);
   const night = mode === 'kegel', z = exp ? exp : 1, inkW = night ? '#f3f1ea' : '#1b2329', wallC = night || mode === 'eval' ? '#f3f1ea' : inkW; // helle Wände, damit sie sich vom Schwarz abheben
@@ -395,8 +496,9 @@ function paint(c, W, H, v, exp) {
     const a = !exp && isSel(b), p = toS([b.x, b.y], v); path(c, blockPoly(b), v); c.lineJoin = 'miter';
     if (mode === 'plan') { c.fillStyle = '#5b687126'; c.fill(); }
     c.strokeStyle = a ? (night ? '#8db6ff' : '#1c5bd0') : wallC; c.lineWidth = (a ? 2.5 : 1.5) * z; c.stroke();
+    if (b.stair) stairSymbol(c, b, v, z);
     const r = Math.abs(Math.cos(b.rot * RAD)), hh = (b.d * r + b.w * (1 - r)) / 2 * v.k, ww = (b.w * r + b.d * (1 - r)) * v.k;
-    if (ww > 96 * z && hh > 14 * z) label(c, `${b.name} ${fm(b.h)}`, p[0], p[1] + hh - 10 * z, { size: 10.5 * z, color: inkW, bg: mode === 'eval' ? '#ffffffd0' : null });
+    if (ww > 96 * z && hh > 14 * z) label(c, `${b.name} ${fm(b.h)}`, p[0], p[1] + hh - 10 * z, { size: 10.5 * z, color: inkW, bg: mode === 'eval' || b.stair && !night ? '#ffffffd0' : b.stair ? '#1b2329b8' : null });
   });
   /* Räume und Wände */
   const wt = Math.max(2.5 * z, .07 * v.k); c.lineJoin = 'miter'; c.lineCap = 'square';
@@ -408,8 +510,9 @@ function paint(c, W, H, v, exp) {
   S.walls.forEach(w => { path(c, [w.a, w.b], v, false); c.strokeStyle = !exp && isSel(w) ? (night ? '#8db6ff' : '#1c5bd0') : wallC; c.lineWidth = w.t ? Math.max(1.5 * z, w.t * v.k) : wt; c.stroke(); });
   S.doors.forEach(d => {
     const on = S.walls.find(w => w.t && segNearest(d.x, d.y, w.a, w.b).d < .05), s = toS([d.x, d.y], v), a = !exp && isSel(d), dt = on ? Math.max(wt, on.t * v.k) : wt; c.save(); c.translate(...s); c.rotate(d.rot * RAD);
-    const w = d.w * v.k; c.fillStyle = a ? '#8db6ff' : night || mode === 'eval' ? '#77736a' : '#fff'; c.fillRect(-w / 2, -dt / 2 - 1, w, dt + 2);
-    c.strokeStyle = a ? '#1c5bd0' : inkW; c.lineWidth = 1.2 * z; c.strokeRect(-w / 2, -dt / 2 - 1, w, dt + 2); c.restore();
+    const w = d.w * v.k; c.fillStyle = a ? '#8db6ff' : d.shut ? '#b08457' : d.win ? night || mode === 'eval' ? '#55779c' : '#d5e8f7' : night || mode === 'eval' ? '#77736a' : '#fff'; c.fillRect(-w / 2, -dt / 2 - 1, w, dt + 2);
+    c.strokeStyle = a ? '#1c5bd0' : inkW; c.lineWidth = 1.2 * z; c.strokeRect(-w / 2, -dt / 2 - 1, w, dt + 2);
+    if (d.win) { const y = d.z > .05 ? [-dt / 6, dt / 6] : [0]; c.beginPath(); y.forEach(q => { c.moveTo(-w / 2, q); c.lineTo(w / 2, q); }); c.stroke(); } c.restore();
   });
   /* Luxwerte als Zahlen */
   if ((mode === 'lux' || mode === 'eval') && R) {
@@ -429,21 +532,23 @@ function paint(c, W, H, v, exp) {
     const jobs = line ? [{ p: lightPos(l), at: h => lineOutline(l, z0, h) }] : scene.sources(l).map(s => ({ p: [s.x, s.y], s, at: h => coneOutline(s, h) }));
     /* Nur zeichnen, was das Licht erreicht: Teile des Umrisses hinter Wänden entfallen */
     const inside = hasOut() && zoneOf(l) >= 0;
-    const seen = (p, h) => { if (inside) { const q = cellAt(...p); if (q < 0 || G.zone[q] < 0) return false; } let a = p, d = 0; if (line) l.pts.slice(1).forEach((b, i) => { const n = segNearest(p[0], p[1], l.pts[i], b); if (!i || n.d < d) { d = n.d; a = [n.x, n.y]; } }); else a = seen.from; return !scene.blocked(a[0], a[1], z0, p[0], p[1], h); };
-    const draw = (o, h) => (o.pieces || [[...o.pts, o.pts[0]]]).forEach(q => {
-      let on = false; c.beginPath(); q.forEach(p => { if (!seen(p, h)) { on = false; return; } const k = toS(p, v); on ? c.lineTo(...k) : c.moveTo(...k); on = true; }); c.stroke();
-    });
-    jobs.forEach(({ p, s, at }) => {
-      seen.from = p;
+    const seen = (p, h) => { if (inside && !line) { const q = cellAt(...p), o = seen.out || (seen.out = outFrom(l, ...seen.from)); if ((q < 0 || G.zone[q] < 0) && scene.blocked(...o, z0, p[0], p[1], h)) return false; } let a = p, d = 0; if (line) l.pts.slice(1).forEach((b, i) => { const n = segNearest(p[0], p[1], l.pts[i], b); if (!i || n.d < d) { d = n.d; a = [n.x, n.y]; } }); else a = seen.from; return !scene.blocked(a[0], a[1], z0, p[0], p[1], h, false, line ? null : scene.view(a[0], a[1])); };
+    const store = (cache.get(l.id) || {}).cones || new Map(), run = (o, h, id) => { // sichtbare Teile des Umrisses, einmal je Leuchte bestimmt
+      let L = store.get(id + '|' + h); if (L) return L; L = [];
+      (o.pieces || [[...o.pts, o.pts[0]]]).forEach(q => { let cur = null; q.forEach(p => { if (!seen(p, h)) { cur = null; return; } if (!cur) L.push(cur = []); cur.push(p); }); }); store.set(id + '|' + h, L); return L;
+    };
+    const draw = (o, h, id) => run(o, h, id).forEach(q => { c.beginPath(); q.forEach((p, i) => { const k = toS(p, v); i ? c.lineTo(...k) : c.moveTo(...k); }); c.stroke(); });
+    jobs.forEach(({ p, s, at }, id) => {
+      seen.from = p; seen.out = null;
       const o = at(S0); if (!o) return;
       const ri = scene.roomNear(...p); c.save();
       if (ri >= 0) { path(c, S.rooms[ri].pts, v); c.clip(); }
       c.setLineDash([5 * z, 4 * z]); c.lineWidth = (picked ? 2 : 1.2) * z; c.strokeStyle = picked ? (night ? '#8db6ff' : '#1c5bd0') : night ? '#ffffffb0' : '#1b2329b0';
-      const tops = S.blocks.filter(b => b.h > S0);
+      const tops = scene.blocks.filter(b => b.h > S0);
       c.save();
       if (tops.length) { c.beginPath(); c.rect(0, 0, W, H); tops.forEach(b => { blockPoly(b).forEach((q, i) => { const k = toS(q, v); i ? c.lineTo(...k) : c.moveTo(...k); }); c.closePath(); }); c.clip('evenodd'); }
-      draw(o, S0); c.restore();
-      tops.forEach(b => { const k = at(b.h); if (!k) return; c.save(); path(c, blockPoly(b), v); c.clip(); draw(k, b.h); c.restore(); });
+      draw(o, S0, id); c.restore();
+      tops.filter(b => !b.stair).forEach(b => { const k = at(b.h); if (!k) return; const u = bbox(k.pts || k.pieces.flat()); if (u.x0 > b.b.x1 || u.x1 < b.b.x0 || u.y0 > b.b.y1 || u.y1 < b.b.y0) return; c.save(); path(c, blockPoly(b), v); c.clip(); draw(k, b.h, id); c.restore(); });
       c.setLineDash([]);
       const ext = (k, g) => o.pts.reduce((a, b) => g * b[k] > g * a[k] ? b : a), hw = 34 * z / v.k;
       const spot = [[ext(1, 1), 0, -11], [ext(1, -1), 0, 11], [ext(0, 1), -34, 0], [ext(0, -1), 34, 0]].find(([q, dx, dy]) => seen(q, S0) && o.wide * v.k > (dx ? 170 : 62) * z && (ri < 0 || [-hw, hw].every(m => inPoly(q[0] + dx * z / v.k + m, q[1] + dy * z * 1.6 / v.k, S.rooms[ri].pts))));
@@ -469,6 +574,7 @@ function paint(c, W, H, v, exp) {
     if (!exp && isSel(l)) {
       c.strokeStyle = night ? '#8db6ff' : '#1c5bd0'; c.lineWidth = 2;
       if (isLine(l)) { c.save(); path(c, l.pts, v, false); c.lineWidth = 12; c.globalAlpha = .6; c.stroke(); c.restore(); }
+      else if (l.tube) { c.save(); path(c, tubeEnds(l), v, false); c.lineCap = 'round'; c.lineWidth = Math.max(16, l.sy * v.k + 10); c.globalAlpha = .6; c.stroke(); c.restore(); }
       else { const s = toS([l.x, l.y], v); c.beginPath(); c.arc(s[0], s[1], Math.max(12, (l.sx || 0) * v.k * .72 + 4), 0, 7); c.stroke(); }
     }
     symbol(c, l, v, z);
@@ -523,7 +629,7 @@ function drawDraft(c, v) {
 
 /* ===== Ansicht ===== */
 function fit() {
-  if (is3()) { fit3(); return; }
+  if (is3()) { const i = cam.inside; fit3(); if (i) refresh(); return; }
   const b = contentBounds(), [w, h] = css(), k = clamp(Math.min((w - 70) / (b.x1 - b.x0), (h - 110) / (b.y1 - b.y0)), 4, 400);
   V = { k, x: (b.x0 + b.x1) / 2 - w / 2 / k, y: (b.y0 + b.y1) / 2 - h / 2 / k }; redraw();
 }
@@ -589,7 +695,13 @@ function placeSwitch(s, w) { // rastet an der nächsten Wand ein, auf der Seite 
   s.x = n.x + off * Math.cos(a); s.y = n.y + off * Math.sin(a);
 }
 function addBlock(lib, x, y, w, d) {
-  const b = { ...BLOCKS[lib], id: uid(), x, y, rot: 0 }; if (w) { b.w = w; b.d = d; }
+  const b = { ...BLOCKS[lib], id: uid(), x, y, rot: 0 };
+  if (b.stair) { // Höhe des Raums, etwa 18 cm Steigung und 27 cm Auftritt
+    b.h = scene.ceiling(x, y); b.stg = Math.max(2, Math.round(b.h / .18)); const m = b.stg - 1, r = v => Math.round(v * 100) / 100, half = r((m - 1) / 2 * .27 + b.lw);
+    [b.w, b.d] = { gerade: [r(m * .27), .9], l: [half, half], u: [half, 1.9], wendel: [1.8, 1.8] }[b.stair];
+    if (w) { if (b.stair === 'gerade' && d > w) { [w, d] = [d, w]; b.rot = 270; } b.lw = r(Math.min(.9, w / 2, d / 2)); }
+  }
+  if (w) { b.w = w; b.d = d; }
   S.blocks.push(b); setTool('sel'); sel = [{ kind: 'blocks', id: b.id }]; commit();
 }
 
@@ -635,7 +747,7 @@ function hit(w) {
   for (const s of S.switches) if (Math.hypot(s.x - w[0], s.y - w[1]) < 12 / V.k) return { kind: 'switches', id: s.id };
   for (let i = S.lights.length - 1; i >= 0; i--) {
     const l = S.lights[i];
-    const d = isLine(l) ? Math.min(...l.pts.slice(1).map((b, k) => segNearest(w[0], w[1], l.pts[k], b).d)) : Math.hypot(l.x - w[0], l.y - w[1]) - Math.max(0, Math.min(l.sx || 0, l.sy || l.sx || 0) / 2 - px / 2);
+    const d = isLine(l) ? Math.min(...l.pts.slice(1).map((b, k) => segNearest(w[0], w[1], l.pts[k], b).d)) : l.tube ? segNearest(w[0], w[1], ...tubeEnds(l)).d : Math.hypot(l.x - w[0], l.y - w[1]) - Math.max(0, Math.min(l.sx || 0, l.sy || l.sx || 0) / 2 - px / 2);
     if (d < px * 1.2) return { kind: 'lights', id: l.id };
   }
   for (const d of S.doors) if (Math.hypot(d.x - w[0], d.y - w[1]) < Math.max(px, d.w / 2) && Math.abs((w[1] - d.y) * Math.cos(d.rot * RAD) - (w[0] - d.x) * Math.sin(d.rot * RAD)) < px) return { kind: 'doors', id: d.id };
@@ -656,6 +768,7 @@ const TOOLS = [
   ['mes', 'Messen', 'M1.5 10.5l9-9 4 4-9 9zM5 7l1.5 1.5M8 4l1.5 1.5', 'M'],
   ['ref', 'Referenz', 'M2 4v8M14 4v8M2 8h12M4 6 2 8l2 2M12 6l2 2-2 2', 'K']];
 const EXTRA = [
+  ['Fenster und Treppen', [['win', 'Fenster', 'M2.5 2.5h11v9h-11zM8 2.5v9M1.5 13.5h13'], ['winfull', 'Bodentief', 'M3 1.5h10v13H3zM8 1.5v13'], ['b:treppe', 'Treppe', 'M1.5 13.5h3v-3h3v-3h3v-3h4'], ['b:treppel', 'L-Treppe', 'M1.5 9.5h13v5h-13zM9.5 9.5v-8h5v8M4 9.5v5M6.7 9.5v5M9.5 6.8h5M9.5 4.2h5'], ['b:treppeu', 'U-Treppe', 'M1.5 2.5h13v11h-13zM1.5 8h9M10.5 2.5v11M4.5 2.5v11M7.5 2.5v11'], ['b:wendel', 'Wendeltr.', 'M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2zM8 2v12M2 8h12M3.8 3.8l8.4 8.4M12.2 3.8l-8.4 8.4']]],
   ['Schalter', [['switch', 'Schalter', 'M3 1.5h10v13H3zM5.5 4h5v8h-5zM5.5 8h5'], ['dimmer', 'Dimmer', 'M3.8 12.2a6 6 0 1 1 8.4 0M8 8l3-3']]],
   ['Möbel und Blöcke', [['b:insel', 'Kücheninsel', 'M1.5 4.5h13v7h-13zM10 6.5h2.5v3H10z'], ['b:tisch', 'Esstisch', 'M3 5h10v6H3zM5 3h2M9 3h2M5 13h2M9 13h2'], ['b:rund', 'Runder Tisch', 'M8 3a5 5 0 1 0 0 10A5 5 0 0 0 8 3z'], ['b:couch', 'Couchtisch', 'M2.5 5.5h11v5h-11z'], ['b:schrank', 'Schrank', 'M2 3.5h12v9H2zM8 3.5v9'], ['b:frei', 'Freier Block', 'M2.5 2.5h11v11h-11zM2.5 13.5l11-11']]]];
 const swTool = () => tool === 'switch' || tool === 'dimmer', blockTool = () => tool.startsWith('b:');
@@ -669,6 +782,8 @@ const HINTS = {
   poly: 'Ecken nacheinander anklicken, Doppelklick oder Klick auf den Anfang schließt den Raum. Länge tippen und Enter geht auch.',
   wall: 'Anfang und Ende der Wand anklicken. Esc beendet.',
   door: 'Auf eine Wand klicken, um eine Tür oder einen Durchgang zu setzen.',
+  win: 'Auf eine Wand klicken, um ein Fenster zu setzen. Esc bricht ab.',
+  winfull: 'Auf eine Wand klicken, um ein bodentiefes Fenster zu setzen. Esc bricht ab.',
   mes: 'Zwei Punkte anklicken, um den Abstand zu messen.',
   ref: 'Zwei Punkte anklicken, deren Abstand du kennst, zum Beispiel eine bemaßte Wand.'
 };
@@ -736,9 +851,10 @@ cv.addEventListener('pointerdown', e => {
     const l = hit(w), sw = selObjs('switches')[0]; if (!sw) { setTool('sel'); return; }
     if (l && l.kind === 'lights') { sw.targets = sw.targets.includes(l.id) ? sw.targets.filter(i => i !== l.id) : [...sw.targets, l.id]; commit(); } return;
   }
-  if (tool === 'door') {
+  if (['door', 'win', 'winfull'].includes(tool)) {
     const n = nearWall(w, 20 / V.k); if (!n) { toast('Bitte direkt auf eine Wand klicken.'); return; }
-    const d = { id: uid(), x: n.x, y: n.y, rot: Math.atan2(n.b[1] - n.a[1], n.b[0] - n.a[0]) / RAD, w: .9, h: 2.1 }; S.doors.push(d); setTool('sel'); sel = [{ kind: 'doors', id: d.id }]; commit(); return;
+    const d = { id: uid(), x: n.x, y: n.y, rot: Math.atan2(n.b[1] - n.a[1], n.b[0] - n.a[0]) / RAD, w: .9, h: 2.1 };
+    if (tool !== 'door') Object.assign(d, { win: true, w: tool === 'win' ? 1.2 : 1.6, z: tool === 'win' ? .9 : 0, h: Math.max(1.2, Math.min(2.2, scene.ceiling(n.x, n.y) - .1)) }); S.doors.push(d); setTool('sel'); sel = [{ kind: 'doors', id: d.id }]; commit(); return;
   }
   const h = handles().find(q => { const p = toS(q.p); return Math.hypot(p[0] - s[0], p[1] - s[1]) < 9; });
   if (h) { drag = { t: 'handle', h, geo: !['lights', 'switches'].includes(sel[0].kind) }; return; }
@@ -811,11 +927,45 @@ cv.addEventListener('wheel', e => { e.preventDefault(); zoomAt(...evPos(e), Math
 
 /* ===== Tastatur ===== */
 function removeSel() { if (!sel.length) return; const ids = new Set(sel.map(s => s.id)); for (const k of KINDS) S[k] = S[k].filter(o => !ids.has(o.id)); sel = []; commit(); }
+function shiftLight(l, dx, dy) { if (isLine(l)) l.pts = l.pts.map(p => [p[0] + dx, p[1] + dy]); else { l.x += dx; l.y += dy; } }
+/* Gemeinsamer Versatz für alle Kopien, damit die Anordnung gleich bleibt: neben die Auswahl, möglichst in denselben Raum und ohne andere Leuchten zu treffen */
+function copyShift(L, B) {
+  if (L.length + B.length === 1) return L.length ? isLine(L[0]) ? [.5, .5] : [.5, 0] : [.3, .3];
+  const C = L.map(lightPos), all = [...L.flatMap(l => isLine(l) ? l.pts : [[l.x, l.y]]), ...B.flatMap(blockPoly)], b = bbox(all), zone = p => { const q = cellAt(...p); return q < 0 ? -1 : G.zone[q]; };
+  let gap = Infinity; C.forEach((p, i) => C.forEach((q, j) => { const d = Math.hypot(p[0] - q[0], p[1] - q[1]); if (j > i && d > .05) gap = Math.min(gap, d); })); gap = clamp(gap, .5, 1.5);
+  const w = b.x1 - b.x0, h = b.y1 - b.y0, down = [[0, h + gap], [0, -h - gap]], side = [[w + gap, 0], [-w - gap, 0]], half = [[0, gap / 2], [0, -gap / 2], [gap / 2, 0], [-gap / 2, 0]];
+  const T = (w >= h ? [...down, ...side] : [...side, ...down]).concat(half), others = S.lights.map(lightPos);
+  const good = ([x, y]) => all.every(p => !G.zones.length || zone(p) < 0 || zone([p[0] + x, p[1] + y]) === zone(p)) && C.every(p => others.every(o => Math.hypot(p[0] + x - o[0], p[1] + y - o[1]) > .15));
+  return (T.find(good) || [.5, .5]).map(v => Math.round(v * 1000) / 1000);
+}
+/* Achse durch mehrere Leuchten: Richtung, Reihenfolge und größte Abweichung. Fast waagrecht oder senkrecht gilt als genau gerade */
+function axisOf(L) {
+  const P = L.map(lightPos), m = [0, 1].map(k => P.reduce((s, p) => s + p[k], 0) / P.length); let xx = 0, yy = 0, xy = 0;
+  P.forEach(p => { const x = p[0] - m[0], y = p[1] - m[1]; xx += x * x; yy += y * y; xy += x * y; });
+  let a = Math.atan2(2 * xy, xx - yy) / 2; const s = Math.round(a / (Math.PI / 2)) * Math.PI / 2; if (Math.abs(a - s) < 3 * RAD) a = s;
+  const u = [Math.cos(a), Math.sin(a)], it = L.map((l, i) => { const x = P[i][0] - m[0], y = P[i][1] - m[1]; return { l, p: P[i], t: x * u[0] + y * u[1], off: Math.abs(y * u[0] - x * u[1]) }; }).sort((a, b) => a.t - b.t);
+  return { m, u, it, dev: Math.max(...it.map(q => q.off)), len: it[it.length - 1].t - it[0].t };
+}
+/* Leuchten auf ihre Achse setzen, gap = Abstand von Mitte zu Mitte. Ohne gap bleiben die beiden äußeren stehen */
+function spread(L, gap) {
+  const { m, u, it, len } = axisOf(L), n = it.length - 1, g = gap || len / n, t0 = (it[0].t + it[n].t) / 2 - g * n / 2, r = v => Math.round(v * 1e4) / 1e4;
+  it.forEach((q, i) => shiftLight(q.l, r(m[0] + u[0] * (t0 + g * i) - q.p[0]), r(m[1] + u[1] * (t0 + g * i) - q.p[1])));
+}
+function arrangePanel(L) {
+  const { it, dev, len } = axisOf(L), n = it.length - 1;
+  if (dev > .3 || len < .1) return sect('Abstände', el('p', { class: 'note' }, 'Zum Ausrichten Leuchten auswählen, die ungefähr auf einer Achse liegen.'));
+  const gaps = it.slice(1).map((q, i) => q.t - it[i].t), even = gaps.every(g => Math.abs(g - len / n) < .005) && dev < .005;
+  return sect('Abstände', el('div', { class: 'row', style: 'margin-top:0' }, live(btn(even ? '✓ Gleichmäßig auf einer Achse' : n > 1 ? 'Gleichmäßig auf der Achse verteilen' : 'Gerade ausrichten', () => { spread(L); commit(); }), b => { b.disabled = even; })),
+    field('Abstand Mitte zu Mitte', () => gaps.every(g => Math.abs(g - len / n) < .005) ? len / n : null, v => spread(L, v), { unit: 'm', min: .05, max: 50, d: 3 }),
+    el('p', { class: 'note' }, n > 1 ? 'Beim Verteilen bleiben die beiden äußeren Leuchten an ihrem Platz. Mit einem festen Abstand bleibt die Mitte der Reihe stehen.' : 'Die Mitte zwischen beiden Leuchten bleibt stehen.'));
+}
 function duplicate() {
-  const g = selGroup(), ng = g && members(g).length > 1 ? { ...g, id: uid(), name: g.name + ' (Kopie)' } : null; if (ng) S.groups.push(ng);
-  const n = selObjs('lights').map(l => { const c = clone(l); c.id = uid(); if (ng) c.grp = ng.id; if (isLine(c)) c.pts = c.pts.map(p => [p[0] + .5, p[1] + .5]); else c.x += .5; return c; });
-  const b = selObjs('blocks').map(q => ({ ...q, id: uid(), x: q.x + .3, y: q.y + .3 }));
-  if (!n.length && !b.length) return; S.lights.push(...n); S.blocks.push(...b); sel = [...n.map(l => ({ kind: 'lights', id: l.id })), ...b.map(q => ({ kind: 'blocks', id: q.id }))]; commit();
+  const L = selObjs('lights'), B = selObjs('blocks'); if (!L.length && !B.length) return;
+  const [dx, dy] = copyShift(L, B), grp = new Map(); // vollständig ausgewählte Gruppen werden mitkopiert
+  S.groups.filter(g => { const M = members(g); return M.length > 1 && M.every(isSel); }).forEach(g => { const c = { ...g, id: uid(), name: g.name + ' (Kopie)' }; grp.set(g.id, c.id); S.groups.push(c); });
+  const n = L.map(l => { const c = clone(l); c.id = uid(); if (grp.has(l.grp)) c.grp = grp.get(l.grp); shiftLight(c, dx, dy); return c; });
+  const b = B.map(q => ({ ...q, id: uid(), x: q.x + dx, y: q.y + dy }));
+  S.lights.push(...n); S.blocks.push(...b); sel = [...n.map(l => ({ kind: 'lights', id: l.id })), ...b.map(q => ({ kind: 'blocks', id: q.id }))]; commit();
 }
 addEventListener('keydown', e => {
   if ($('#dlg').open || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && e.target.type !== 'range' && e.target.type !== 'checkbox') return;
@@ -824,6 +974,7 @@ addEventListener('keydown', e => {
     const f = { z: () => stepHist(e.shiftKey ? 1 : -1), y: () => stepHist(1), d: duplicate, s: saveFile, g: () => { const L = selObjs('lights'); if (L.length > 1 && !selGroup()) makeGroup(L); }, a: () => { sel = S.lights.map(l => ({ kind: 'lights', id: l.id })); refresh(); } }[k];
     if (f) { e.preventDefault(); f(); } return;
   }
+  if (moveKey(e)) return;
   if (draft && /^[\d,.x*]$/.test(k) && tool !== 'ref' && tool !== 'mes') { draft.typed += k; redraw(); return; }
   if (draft && k === 'backspace') { if (draft.typed) draft.typed = draft.typed.slice(0, -1); else if (draft.pts.length > 1) draft.pts.pop(); else draft = null; redraw(); return; }
   if (k === 'enter' && draft) {
@@ -890,7 +1041,7 @@ function refresh() {
   redraw(); statusBar();
 }
 /* Schalter und Gruppen, immer sichtbar. Beim Überfahren leuchten die zugehörigen Leuchten im Plan auf */
-let hot = null; const openGrp = new Set();
+let hot = null, groupsOpen = false; const openGrp = new Set(); // Gruppen-Sektion anfangs eingeklappt
 const setHot = L => { hot = L && L.map(l => l.id); redraw(); };
 const hover = (n, lamps) => { n.addEventListener('mouseenter', () => setHot(lamps())); n.addEventListener('mouseleave', () => setHot(null)); return n; };
 function fill(n, ...kids) { // Inhalt ersetzen, Fokus und Scrollstand behalten
@@ -922,10 +1073,12 @@ function groupList() {
     const name = el('button', { class: 'name', type: 'button', 'aria-expanded': open, 'aria-label': 'Gruppe ' + g.name, onclick: () => { const o = !openGrp.has(g.id); o ? openGrp.add(g.id) : openGrp.delete(g.id); body.hidden = !o; name.setAttribute('aria-expanded', o); } }, el('strong', {}, g.name), g.dim < 100 ? el('small', {}, Math.round(g.dim) + ' %') : null);
     return hover(el('li', { class: cur === g ? 'on' : '' }, name, power(() => isOn(g), v => setOn(g, v), g.name + ' schalten'), body), () => M);
   };
-  fill(n, el('div', { class: 'head' }, el('h2', {}, S.groups.length ? `Gruppen (${S.groups.length})` : 'Gruppen')),
+  const sum = live(el('small', { title: 'Eingeschaltete Leuchten und Leistung' }), n => { const a = S.lights.filter(l => level(l, S) > 0); n.textContent = `${a.length} von ${S.lights.length} an, ${fmt(a.reduce((p, l) => p + wattOf(l) * level(l, S), 0), 0)} W`; });
+  const head = el('div', { class: 'head' }, el('h2', {}, el('button', { class: 'name', type: 'button', 'aria-expanded': groupsOpen, 'aria-label': 'Gruppen auf- oder zuklappen', onclick: () => { groupsOpen = !groupsOpen; groupList(); } }, S.groups.length ? `Gruppen (${S.groups.length})` : 'Gruppen')), sum);
+  n.classList.toggle('shut', !groupsOpen); if (!groupsOpen) { fill(n, head); return; }
+  fill(n, head,
     S.groups.length ? el('ul', {}, S.groups.map(row)) : el('p', { class: 'note' }, 'Noch keine Gruppen. Klicke Leuchten mit gedrückter Strg-Taste an und gib ihnen unten einen Gruppennamen.'),
-    S.groups.length && free.length ? btn(`${free.length} ${free.length === 1 ? 'Leuchte' : 'Leuchten'} ohne Gruppe auswählen`, () => selLights(free), 'free') : null,
-    live(el('p', { class: 'note' }), n => { const a = S.lights.filter(l => level(l, S) > 0); n.textContent = `${a.length} von ${S.lights.length} Leuchten an, etwa ${fmt(a.reduce((p, l) => p + wattOf(l) * level(l, S), 0), 0)} W`; }));
+    S.groups.length && free.length ? btn(`${free.length} ${free.length === 1 ? 'Leuchte' : 'Leuchten'} ohne Gruppe auswählen`, () => selLights(free), 'free') : null);
 }
 /* Ein/Aus wie ein Lichtschalter */
 function power(get, set, name = 'Licht') {
@@ -947,15 +1100,30 @@ function groupPanel(L) {
       L.some(l => l.grp) ? el('p', { class: 'note' }, 'Einige Leuchten gehören schon zu einer Gruppe und wechseln dann in die neue.') : null,
       power(() => L.some(l => l.on), v => L.forEach(l => { l.on = v; }), 'Auswahl schalten')));
   }
+  out.push(arrangePanel(L));
   return { head: out, list: sect('Leuchten', list) };
+}
+function stairFields(b, F) {
+  const cm = v => fmt(v * 100, 1) + ' cm';
+  return sect('Treppe', textField('Name', () => b.name, v => { b.name = v; }),
+    F('Höhe', 'h', { unit: 'm', min: .1, max: 10, d: 3 }), F('Anzahl Steigungen', 'stg', { min: 2, max: 60, d: 0 }),
+    F(b.round ? 'Durchmesser längs' : 'Länge', 'w', { unit: 'm', min: .2, max: 30, d: 3 }), F(b.round ? 'Durchmesser quer' : b.stair === 'gerade' ? 'Breite' : 'Breite gesamt', 'd', { unit: 'm', min: .2, max: 30, d: 3 }),
+    ['l', 'u'].includes(b.stair) ? F('Laufbreite', 'lw', { unit: 'm', min: .2, max: 5, d: 2 }) : null, F('Drehung', 'rot', { unit: '°', max: 360, step: 5, d: 0 }),
+    el('div', { class: 'row' }, btn('Um 90° drehen', () => { b.rot = (b.rot + 90) % 360; commit(); }), b.stair === 'gerade' ? btn('Richtung umkehren', () => { b.rot = (b.rot + 180) % 360; commit(); }) : btn('Spiegeln', () => { b.flip = !b.flip; commit(); })),
+    live(el('p', { class: 'note' }), n => {
+      const m = Math.max(1, Math.round(b.stg) - 1), lw = Math.min(b.lw, b.w - .1, b.stair === 'u' ? b.d / 2 : b.d - .1), s = b.h / (m + 1), a = b.stair === 'gerade' ? b.w / m : b.stair === 'wendel' ? 330 * RAD / m * (b.w + b.d) / 4 * .66 : (b.stair === 'l' ? b.w + b.d - 2 * lw : 2 * (b.w - lw)) / Math.max(1, m - 1), k = 2 * s + a;
+      n.textContent = `Steigung ${cm(s)}, Auftritt ${cm(a)}${b.stair === 'wendel' ? ' in der Lauflinie' : ''}. ${k >= .59 && k <= .65 ? 'Das Schrittmaß ist bequem.' : `Bequem wäre ein Schrittmaß von 59 bis 65 cm, hier sind es ${cm(k)}.`} Der Pfeil im Plan zeigt nach oben. Stufen knapp unter der Decke zählen nicht zum Mittelwert.`;
+    }), reachesTop(b) ? check('Öffnung in der Decke', () => b.hole !== false, v => { b.hole = v; }) : el('p', { class: 'note' }, 'Die Treppe endet unter der Decke, deshalb bleibt die Decke geschlossen.'),
+    live(el('p', { class: 'note bad' }), n => { const k = S.lights.filter(l => l.mount === 'ceil' && inHole(...lightPos(l)) && zoneOf(l) >= 0).length; n.hidden = !k; n.textContent = `▲ ${k === 1 ? 'Eine Leuchte hängt' : k + ' Leuchten hängen'} in der Deckenöffnung. Verschiebe ${k === 1 ? 'sie' : 'diese'} oder schalte die Öffnung aus.`; }),
+    F('Richtwert auf den Stufen', 'goal', { unit: 'lx', max: 5000, d: 0 }));
 }
 function blockPanel(b) {
   const i = S.blocks.indexOf(b), F = (n, k, o) => field(n, () => b[k], v => { b[k] = v; }, o);
-  return [sect('Licht auf der Oberseite', live(el('div'), n => {
+  return [sect(b.stair ? 'Licht auf den Stufen' : 'Licht auf der Oberseite', live(el('div'), n => {
     if (G.tall[i]) { n.replaceChildren(el('p', { class: 'note' }, 'Der Block reicht bis zur Decke. Er wirft Schatten, hat aber keine beleuchtete Oberseite und wird nicht bewertet.')); return; }
     const s = R.top[i]; if (!s) return; const g = b.goal, st = !g ? null : s.avg < g * S.set.lo / 100 ? ['bad', `▲ zu dunkel, Richtwert ${g} Lux`] : s.avg > g * S.set.hi / 100 ? ['bad', `▲ zu hell, Richtwert ${g} Lux`] : ['good', `✓ passend, Richtwert ${g} Lux`];
     n.replaceChildren(el('div', { class: 'big' }, `${Math.round(s.avg)} `, el('small', {}, 'Lux im Mittel')), st ? el('p', { class: 'note ' + st[0] }, st[1]) : '', el('dl', { class: 'res' }, ...dl([['Dunkelste Stelle', Math.round(s.min) + ' lx'], ['Hellste Stelle', Math.round(s.max) + ' lx']])));
-  })), sect('Block', textField('Name', () => b.name, v => { b.name = v; }),
+  })), b.stair ? stairFields(b, F) : sect('Block', textField('Name', () => b.name, v => { b.name = v; }),
     F('Höhe', 'h', { unit: 'm', min: .01, max: 10, smax: 2.5, step: .01, d: 3 }), F(b.round ? 'Durchmesser längs' : 'Breite', 'w', { unit: 'm', min: .1, max: 30, d: 3 }), F(b.round ? 'Durchmesser quer' : 'Tiefe', 'd', { unit: 'm', min: .1, max: 30, d: 3 }),
     F('Drehung', 'rot', { unit: '°', max: 360, step: 5, d: 0 }), F('Richtwert Oberseite', 'goal', { unit: 'lx', max: 5000, d: 0 }), el('p', { class: 'note' }, 'Beim Richtwert 0 wird die Oberseite in der Hell/Dunkel-Ansicht nicht bewertet.')),
     sect(null, el('div', { class: 'row' }, btn('Duplizieren', duplicate), btn('Löschen', removeSel, 'danger')))];
@@ -1006,7 +1174,7 @@ function lightPanel(L) {
   if (L.every(q => q.mount === 'ceil')) pos.append(F('Abstand zur Decke', 'drop', { unit: 'm', max: 10, smax: 2.5, step: .05, d: 2 }));
   if (L.every(q => q.mount === 'abs')) pos.append(F('Höhe über Boden', 'z', { unit: 'm', min: .05, max: 20, smax: 3, step: .05, d: 2 }));
   if (same && l.kind === 'spot') pos.append(F('Neigung', 'tilt', { unit: '°', max: 80, smax: 60, step: 1, d: 0 }), F('Richtung', 'rot', { unit: '°', max: 360, step: 5, d: 0 }), el('p', { class: 'note' }, 'Geneigte Spots kannst du auch am runden Griff im Plan ausrichten.'));
-  if (same && l.kind === 'area') pos.append(F('Länge', 'sx', { unit: 'm', min: .05, max: 5, d: 2 }), F('Breite', 'sy', { unit: 'm', min: .05, max: 5, d: 2 }), F('Drehung', 'rot', { unit: '°', max: 360, step: 5, d: 0 }));
+  if (same && l.kind === 'area') pos.append(F('Länge', 'sx', { unit: 'm', min: .05, max: 5, d: 2 }), L.some(q => q.tube) ? '' : F('Breite', 'sy', { unit: 'm', min: .05, max: 5, d: 2 }), F('Drehung', 'rot', { unit: '°', max: 360, step: 5, d: 0 }), el('div', { class: 'row' }, btn('Um 90° drehen', () => { L.forEach(q => { q.rot = (q.rot + 90) % 360; }); commit(); })));
   if (same && l.kind === 'round') pos.append(F('Durchmesser', 'sx', { unit: 'm', min: .05, max: 3, d: 2 }));
   if (same && !['spot', 'track'].includes(l.kind)) pos.append(field('Lichtanteil nach oben', () => { const v = shared(L, 'up'); return v == null ? v : v * 100; }, v => all('up', v / 100), { unit: '%', max: 100, step: 5, d: 0 }));
   if (one && l.kind === 'track') {
@@ -1083,7 +1251,9 @@ function wallPanel(W) {
     el('div', { class: 'row' }, btn('Breite für alle Wände', () => { const v = th(); if (v) { S.walls.forEach(q => setWallT(q, v)); commit(); toast('Breite für alle Wände übernommen.'); } }), btn('Löschen', removeSel, 'danger')))];
 }
 function doorPanel(d) {
-  return [sect('Tür oder Durchgang', field('Breite', () => d.w, v => { d.w = v; }, { unit: 'm', min: .3, max: 10, d: 2 }), field('Höhe', () => d.h, v => { d.h = v; }, { unit: 'm', min: .3, max: 20, d: 2 }), el('p', { class: 'note' }, 'Durch die Öffnung fällt Licht in den Nachbarraum. Für eine geschlossene Tür die Öffnung löschen.'), btn('Löschen', removeSel, 'danger'))];
+  if (d.win) return [sect(d.z > .05 ? 'Fenster' : 'Bodentiefes Fenster', field('Breite', () => d.w, v => { d.w = v; }, { unit: 'm', min: .2, max: 15, d: 2 }), field('Fensterhöhe', () => d.h - d.z, v => { d.h = d.z + v; }, { unit: 'm', min: .2, max: 20, d: 2 }),
+    field('Höhe über dem Boden', () => d.z, v => { const h = d.h - d.z; d.z = v; d.h = v + h; }, { unit: 'm', min: 0, max: 10, d: 2 }), el('p', { class: 'note' }, 'Bei 0 m über dem Boden ist das Fenster bodentief. Gerechnet wird am Abend: Licht geht durch die Scheibe nach draußen, das Glas wirft nur wenig zurück. Tageslicht ist nicht enthalten.'), btn('Löschen', removeSel, 'danger'))];
+  return [sect('Tür oder Durchgang', el('div', { class: 'seg' }, [[false, 'Offen'], [true, 'Geschlossen']].map(([v, t]) => el('button', { class: !!d.shut === v ? 'on' : '', 'aria-pressed': !!d.shut === v, onclick: () => { d.shut = v; commit(); } }, t))), field('Breite', () => d.w, v => { d.w = v; }, { unit: 'm', min: .3, max: 10, d: 2 }), field('Höhe', () => d.h, v => { d.h = v; }, { unit: 'm', min: .3, max: 20, d: 2 }), el('p', { class: 'note' }, d.shut ? 'Geschlossen lässt die Tür kein Licht durch.' : 'Offen fällt Licht durch die Tür in den Nachbarraum oder nach draußen.'), btn('Löschen', removeSel, 'danger'))];
 }
 function projectPanel() {
   const s = S.set, out = [];
@@ -1137,7 +1307,7 @@ function applyScale(f, anchor, withObj) { // f = neuer/alter Maßstab
   if (withObj) {
     S.rooms.forEach(r => { r.pts = r.pts.map(m); }); S.walls.forEach(w => { w.a = m(w.a); w.b = m(w.b); }); S.doors.forEach(d => { [d.x, d.y] = m([d.x, d.y]); });
     S.lights.forEach(l => { if (isLine(l)) l.pts = l.pts.map(m); else [l.x, l.y] = m([l.x, l.y]); });
-    S.blocks.forEach(q => { [q.x, q.y] = m([q.x, q.y]); q.w *= f; q.d *= f; }); S.switches.forEach(q => { [q.x, q.y] = m([q.x, q.y]); });
+    S.blocks.forEach(q => { [q.x, q.y] = m([q.x, q.y]); q.w *= f; q.d *= f; if (q.lw) q.lw *= f; }); S.switches.forEach(q => { [q.x, q.y] = m([q.x, q.y]); });
   }
   setTool('sel'); commit(); fit(); toast('Maßstab übernommen.');
 }
@@ -1208,8 +1378,9 @@ const fname = ext => (S.name.replace(/[\\/:*?"<>|]+/g, '_') || 'Lichtplanung') +
 function saveFile() { download(new Blob([JSON.stringify({ app: 'Lichtplanung', version: VERSION, S, images: usedImgs() })], { type: 'application/json' }), fname('.licht.json')); toast('Projektdatei gespeichert.'); }
 function pngCanvas() {
   if (is3()) return png3();
-  recalc();
-  const lux = shownMode(true) === 'lux', ev = shownMode(true) === 'eval', b = contentBounds(), k = Math.min(3000 / Math.max(b.x1 - b.x0, b.y1 - b.y0), 400), z = clamp(k / 90, 1, 3.2), pad = 30 * z, foot = lux || ev ? 64 * z : 0;
+  recalc(true);
+  const lux = shownMode(true) === 'lux', ev = shownMode(true) === 'eval', b = contentBounds(), f = shownMode(true) === 'plan' || ev ? b : R.far; for (const q of ['x0', 'y0']) b[q] = Math.min(b[q], f[q]); for (const q of ['x1', 'y1']) b[q] = Math.max(b[q], f[q]);
+  const k = Math.min(3000 / Math.max(b.x1 - b.x0, b.y1 - b.y0), 400), z = clamp(k / 90, 1, 3.2), pad = 30 * z, foot = lux || ev ? 64 * z : 0;
   const c = el('canvas', { width: Math.round((b.x1 - b.x0) * k + 2 * pad), height: Math.round((b.y1 - b.y0) * k + 2 * pad + foot) }), x = c.getContext('2d');
   paint(x, c.width, c.height, { k, x: b.x0 - pad / k, y: b.y0 - pad / k }, z);
   if (ev) {
@@ -1221,6 +1392,7 @@ function pngCanvas() {
   return c;
 }
 function csvText() {
+  recalc(true);
   const q = v => { v = String(v); if (/^[=+@-]/.test(v)) v = "'" + v; return '"' + v.replace(/"/g, '""') + '"'; }, g = new Map();
   S.lights.forEach(l => { const ri = scene.roomNear(...lightPos(l)), room = ri < 0 ? 'ohne Raum' : S.rooms[ri].name, gn = l.grp ? byId('groups', l.grp).name : '', k = [room, gn, l.name, l.lm, l.w, l.ang, l.cct, l.kind === 'track' ? l.heads.length : 1].join('|'), e = g.get(k) || { room, gn, l, n: 0, len: 0, w: 0, f: 0 }; e.n++; if (isLine(l)) e.len += lineLen(l.pts); e.w += wattOf(l); e.f += fluxOf(l); g.set(k, e); });
   const rows = [['Raum', 'Gruppe', 'Leuchte', 'Anzahl', 'Länge gesamt (m)', 'Lichtstrom (lm, bei Streifen je m, bei Schienen je Strahler)', 'Abstrahlwinkel (°)', 'Farbtemperatur (K)', 'Leistung gesamt (W)', 'Lichtstrom gesamt (lm)']];
@@ -1234,7 +1406,8 @@ function demo() {
   S = blank(); S.name = 'Beispielwohnung';
   const room = (name, use, pts, h = 2.5) => S.rooms.push({ id: uid(), name, use, pts, h, rho: .5 }), add = (lib, x, y, o = {}) => S.lights.push({ ...makeLight(lib, x, y), ...o });
   room('Wohnzimmer', 'wohnen', [[0, 0], [5.5, 0], [5.5, 4.4], [0, 4.4]], 2.6); room('Küche', 'kueche', [[5.5, 0], [9, 0], [9, 3], [5.5, 3]]); room('Flur', 'flur', [[5.5, 3], [9, 3], [9, 4.4], [5.5, 4.4]], 2.4);
-  S.doors.push({ id: uid(), x: 5.5, y: 3.7, rot: 90, w: .9, h: 2.1 }, { id: uid(), x: 7.2, y: 3, rot: 0, w: .9, h: 2.1 });
+  S.doors.push({ id: uid(), x: 5.5, y: 3.7, rot: 90, w: .9, h: 2.1 }, { id: uid(), x: 7.2, y: 3, rot: 0, w: .9, h: 2.1 },
+    { id: uid(), win: true, x: 2.6, y: 4.4, rot: 0, w: 2.2, z: 0, h: 2.2 }, { id: uid(), win: true, x: 9, y: 1.6, rot: 90, w: 1.2, z: 1, h: 2.2 });
   add('pendel110', 1.5, 1.4); for (const x of [3.4, 4.7]) for (const y of [.9, 2.2, 3.5]) add('spot36', x, y);
   add('wandud', .08, 3.4, { rot: 0 }); add('steh', .6, 2.5);
   for (const x of [6.3, 7.25, 8.2]) add('spot60', x, 1.9); add('led', 0, 0, { pts: [[5.75, .35], [8.75, .35]], drop: 1.05 });
@@ -1251,7 +1424,7 @@ const toolBtn = ([t, n, d, k]) => { const b = el('button', { title: k ? `${n} ($
 $('#tools').append(...TOOLS.map(toolBtn));
 $('#extra').append(...EXTRA.map(([h, items]) => sect(h, el('div', { class: 'tools' }, items.map(toolBtn)))));
 $('#lib').append(...LIB.flatMap(([t, items], i) => [el(i ? 'h3' : 'h2', {}, i ? t : 'Leuchten'), i ? null : el('h3', {}, t), ...items.map(it => {
-  const c = el('canvas', { width: 56, height: 56 }), x = c.getContext('2d'); x.scale(2, 2); const l = makeLight(it.lib, 0, 0), k = l.kind === 'area' ? 34 / Math.max(l.sx, .9) : 20; if (isLine(l)) l.pts = [[-.5, 0], [.5, 0]];
+  const c = el('canvas', { width: 56, height: 56 }), x = c.getContext('2d'); x.scale(2, 2); const l = makeLight(it.lib, 0, 0), k = l.tube ? 16 : l.kind === 'area' ? 34 / Math.max(l.sx, .9) : 20; if (isLine(l)) l.pts = [[-.5, 0], [.5, 0]];
   symbol(x, l, { x: -14 / k, y: -14 / k, k: isLine(l) ? 20 : k }); if (isLine(l)) { x.clearRect(0, 0, 28, 28); symbol(x, l, { x: -.7, y: -.7, k: 20 }); }
   return el('button', { class: 'item', 'data-lib': it.lib, onclick: () => placing === it.lib ? setTool('sel') : setTool('sel', it.lib) }, c, el('span', {}, it.name), el('small', {}, it.lm + (it.kind === 'line' ? ' lm/m' : ' lm')));
 })]).filter(Boolean));
