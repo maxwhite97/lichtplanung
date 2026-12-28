@@ -20,7 +20,7 @@
     <button id="bRedo" title="Wiederholen (Strg+Y)" aria-label="Wiederholen"><svg viewBox="0 0 16 16"><path d="m10 3 3.5 3.5L10 10M13 6.5H6.5a3.5 3.5 0 0 0 0 7H10"/></svg></button>
   </div>
   <div id="modes" class="seg" role="group" aria-label="Ansicht">
-    <button data-m="plan">Plan</button><button data-m="kegel">Lichtkegel</button><button data-m="lux">Lux</button><button data-m="eval">Hell/Dunkel</button>
+    <button data-m="plan">Plan</button><button data-m="kegel">Lichtkegel</button><button data-m="lux">Lux</button><button data-m="eval">Hell/Dunkel</button><button data-m="3d">3D</button>
   </div>
   <div class="grp right">
     <button id="bCsv">Stückliste</button>
@@ -39,6 +39,7 @@
   </aside>
   <div id="stage">
     <canvas id="cv" tabindex="0" aria-label="Grundriss"></canvas>
+    <canvas id="cv3" tabindex="0" aria-label="3D-Ansicht. Pfeiltasten drehen, Plus und Minus zoomen." hidden></canvas>
     <div id="hint" role="status"></div>
     <div id="start">
       <h1>Womit möchtest du beginnen?</h1>
@@ -57,6 +58,7 @@
     <div id="toast" role="status"></div>
   </div>
   <div id="side">
+    <section id="switches" aria-label="Schalter und Dimmer"></section>
     <section id="groups" aria-label="Gruppen"></section>
     <aside id="right"></aside>
   </div>
