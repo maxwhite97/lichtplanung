@@ -1,5 +1,11 @@
 # Änderungen
 
+## 1.3.0 (28.12.2026)
+
+- Hell/Dunkel-Ansicht mit neuen Farben: Schwarz ist zu dunkel, Grün passt, Rot ist zu hell
+- Eigener Bereich für Schalter und Dimmer zum direkten Drücken
+- Gruppen sind eingeklappt und lassen sich einzeln ausklappen
+
 ## 1.2.0 (28.12.2026)
 
 - Außerhalb der Wohnung ist es in Lichtkegel, Lux und Hell/Dunkel dunkel
