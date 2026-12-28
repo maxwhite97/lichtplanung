@@ -2,7 +2,9 @@
 
 Lichtplanung im Browser: Grundriss zeichnen oder hochladen, Leuchten platzieren und sofort sehen, wie hell es wird. Alles steckt in einer einzigen HTML-Datei und läuft ohne Installation und ohne Internet.
 
-**Benutzen:** [Lichtplanung.html](Lichtplanung.html) herunterladen und im Browser öffnen. Die Versionsnummer steht oben links im Tool.
+**Direkt öffnen:** https://maxwhite97.github.io/lichtplanung/
+
+**Offline benutzen:** [Lichtplanung.html](Lichtplanung.html) herunterladen und im Browser öffnen. Pläne und Projekte bleiben in beiden Fällen auf dem eigenen Gerät. Die Versionsnummer steht oben links im Tool.
 
 ## Funktionen
 
