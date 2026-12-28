@@ -1,0 +1,28 @@
+# Lichtplanung
+
+Lichtplanung im Browser: Grundriss zeichnen oder hochladen, Leuchten platzieren und sofort sehen, wie hell es wird. Alles steckt in einer einzigen HTML-Datei und läuft ohne Installation und ohne Internet.
+
+**Benutzen:** [Lichtplanung.html](Lichtplanung.html) herunterladen und im Browser öffnen. Die Versionsnummer steht oben links im Tool.
+
+## Funktionen
+
+- **Grundriss** zeichnen oder als PDF, JPG oder PNG hochladen, Maßstab über ein Referenzmaß oder den Planmaßstab
+- **Räume und Wände** mit eigener Raumhöhe und einstellbarer Wandbreite, verbundene Wände bleiben beim Verschieben verbunden
+- **Leuchten:** Spots, Pendel, Deckenleuchten, Panels, LED-Streifen, Stromschienen, Wand- und Stehleuchten
+- **Gruppen:** Leuchten mit Strg anklicken, gemeinsam benennen, einstellen, schalten und dimmen
+- **Lichtschalter und Dimmer** an der Wand platzieren und Gruppen oder Leuchten zuweisen
+- **Blöcke** wie Kücheninsel oder Esstisch mit Höhe: Das Licht wird auf der Oberseite berechnet, Schatten inklusive
+- **Ansichten:** Plan, Lichtkegel, Lux und Hell/Dunkel im Vergleich mit Referenzwerten
+- Projektdatei, Bildexport und Stückliste als CSV
+
+## Genauigkeit
+
+Die Berechnung nutzt idealisierte Lichtverteilungen und schätzt Reflexionen pauschal. Sie eignet sich zum Planen, ersetzt aber keinen Normnachweis mit Herstellerdaten.
+
+## Entwicklung
+
+Der Quellcode liegt in `src/`. `python build.py` baut daraus `Lichtplanung.html`. Die Versionsnummer steht in `VERSION`, die Änderungen in [CHANGELOG.md](CHANGELOG.md).
+
+## Fremdbestandteile
+
+Zum Lesen von PDF-Dateien ist [PDF.js](https://mozilla.github.io/pdf.js/) 3.11.174 von Mozilla enthalten (Apache-Lizenz 2.0, siehe Hinweise in den Dateien unter `src/vendor/`).

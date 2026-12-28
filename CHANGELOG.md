@@ -1,0 +1,18 @@
+# Änderungen
+
+## 1.1.0 (28.12.2026)
+
+- Leuchten gruppieren, benennen und gemeinsam einstellen
+- Leuchten und Gruppen ein- und ausschalten, Gruppen dimmen
+- Lichtschalter und Dimmer zum Platzieren an der Wand
+- Blöcke mit Höhe (Kücheninsel, Tische, Schrank) mit Licht auf der Oberseite und Schattenwurf
+- Neue Ansicht Hell/Dunkel mit einstellbaren Referenzwerten
+- Lux-Ansicht wahlweise mit fließenden Farbverläufen
+- Umriss am Boden auch für LED-Streifen
+- Wandbreite einstellbar, verbundene Wände gehen beim Verschieben mit
+- Reflexionen wirken auch ohne gezeichnete Räume, die Innenfläche wird aus den Wänden erkannt
+- Versionsnummer im Tool und in Projektdateien
+
+## 1.0.0 (28.12.2026)
+
+- Erste Version
