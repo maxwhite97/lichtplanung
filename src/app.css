@@ -22,6 +22,7 @@ h1,h2,h3{font-family:var(--num);font-weight:600;margin:0}
 
 #top{display:flex;align-items:center;gap:14px;padding:8px 12px;border-bottom:1px solid var(--line)}
 #pname{font:600 16px var(--num);border:1px solid transparent;background:none;border-radius:4px;padding:4px 6px;width:190px;min-width:90px}
+#modes,.grp{flex:none}
 #pname:hover{border-color:var(--line)} #pname:focus{background:var(--field)}
 #ver{font:12px var(--num);color:var(--mut);white-space:nowrap}
 .grp{display:flex;gap:4px}.grp.right{margin-left:auto}
@@ -150,5 +151,14 @@ dialog h2{font-size:18px;margin-bottom:8px}dialog p{margin:6px 0 12px}
 dialog fieldset{border:1px solid var(--line);border-radius:4px;margin:0 0 10px;padding:8px 12px 12px;background:var(--field)}
 dialog legend{font-weight:600;padding:0 4px}
 dialog .row{justify-content:flex-end}dialog .row button{flex:none}
-@media (max-width:1300px){#legend{bottom:52px}}
+.card{display:block;width:100%;padding:12px 14px;margin-top:8px;text-align:left;white-space:normal}
+.card:hover:not(:disabled){border-color:var(--blue);background:var(--blue-soft)}
+.card strong{display:block;font:600 15px var(--num)}.card span{color:var(--mut)}
+.recent{margin:8px 0 12px 14px;padding-left:12px;border-left:2px solid var(--line)}
+.recent h3{font-size:12px;color:var(--mut);font-weight:400}
+.recent ul{list-style:none;margin:2px 0 0;padding:2px;max-height:150px;overflow-y:auto;scrollbar-width:thin}
+.recent button{display:flex;justify-content:space-between;align-items:baseline;gap:10px;width:100%;border:0;background:none;padding:4px 6px;text-align:left}
+.recent button:hover:not(:disabled){background:var(--hover)}
+.recent strong{overflow:hidden;text-overflow:ellipsis;font-weight:600;color:var(--blue)}.recent small{color:var(--mut);font-size:12px}
+@media (max-width:1300px){#legend{bottom:52px}#top{gap:8px}#top button{padding-left:8px;padding-right:8px}}
 @media (max-width:1050px){#side{width:260px}#left{width:236px}.tools button{font-size:12px}#top{gap:8px;overflow-x:auto}#pname{width:120px}}

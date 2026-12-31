@@ -69,6 +69,11 @@ function glassShare() {
 }
 const faceUv = (f, p) => [(f.X + .5 + clamp(((p[0] - f.a[0]) * f.ux + (p[1] - f.a[1]) * f.uy) / f.L, 0, 1) * (f.w - 1)) / G.w3.W, (f.Y + .5 + clamp(p[2] / f.h, 0, 1) * (f.n - 1)) / G.w3.H];
 
+/* Dicht vor einer Fläche wirkt ein Streifen als Linie und nicht als Punktreihe: Mittel über das Teilstück. f(dx, dy) = Wert für einen Punkt */
+function along(s, dx, dy, d2, f) {
+  if (!s.len || d2 > 9 * s.len * s.len) return f(dx, dy);
+  const n = 6; let e = 0; for (let k = 0; k < n; k++) { const u = ((k + .5) / n - .5) * s.len; e += f(dx - s.ux * u, dy - s.uy * u); } return e / n;
+}
 /* Direkte Beleuchtungsstärke einer Leuchte bei voller Helligkeit auf allen senkrechten Flächen */
 function wallContrib(l, fast, from = 0, to = 1e9, sum = null) { // from, to: nur ein Teil der Lichtpunkte, sum: schon gerechneter Teil
   const M = wallModel(), out = sum || new Float32Array(M.size), src = l.up < 1 ? scene.sources(l, fast, 1).map(s => ({ ...s, dir: 1 })) : [];
@@ -85,8 +90,8 @@ function wallContrib(l, fast, from = 0, to = 1e9, sum = null) { // from, to: nur
         if (!f.ok[i]) continue;
         const x = f.x[i], y = f.y[i], dx = x - s.x, dy = y - s.y, r2 = dx * dx + dy * dy; let way = -1; // -1 ungeprüft, 0 frei, 1 verdeckt, 2 je nach Höhe (Tür)
         for (let j = 0; j < f.n; j++) {
-          const z = f.z[j], dh = s.z - z, d2 = Math.max(.0025, r2 + dh * dh), d = Math.sqrt(d2), cos = (dx * ax + dy * ay + dh * az) / d; if (cos <= 0) continue;
-          const e = I0 * Math.pow(cos, n) * D / (d2 * d); if (e < .02) continue;
+          const z = f.z[j], dh = s.z - z;
+          const e = along(s, dx, dy, r2 + dh * dh, (dx, dy) => { const d2 = Math.max(.0025, dx * dx + dy * dy + dh * dh), d = Math.sqrt(d2), cos = (dx * ax + dy * ay + dh * az) / d; return cos > 0 ? I0 * Math.pow(cos, n) * D / (d2 * d) : 0; }); if (e < .02) continue;
           if (way < 0) way = !scene.blocked(s.x, s.y, 1e4, x, y, 1e4, false, view) ? 0 : doors ? 2 : 1;
           if (way === 1) break;
           if (way === 2 && scene.blocked(s.x, s.y, s.z, x, y, z, false, view)) continue;

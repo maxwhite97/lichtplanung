@@ -38,7 +38,7 @@ function bbox(pts) {
   for (const [x, y] of pts) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
   return { x0, y0, x1, y1 };
 }
-function pointsAlong(pts, n) { // n Punkte, gleichmäßig in Abschnittsmitten
+function pointsAlong(pts, n, dir) { // n Punkte, gleichmäßig in Abschnittsmitten. dir: dazu die Richtung des Abschnitts
   const len = []; let L = 0;
   for (let i = 1; i < pts.length; i++) { const d = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); len.push(d); L += d; }
   const out = [];
@@ -46,7 +46,7 @@ function pointsAlong(pts, n) { // n Punkte, gleichmäßig in Abschnittsmitten
     let s = (k + .5) / n * L, i = 0;
     while (i < len.length - 1 && s > len[i]) s -= len[i++];
     const t = len[i] ? s / len[i] : 0, a = pts[i], b = pts[i + 1];
-    out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+    const p = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; if (dir) p.push(Math.atan2(b[1] - a[1], b[0] - a[0])); out.push(p);
   }
   return out;
 }
@@ -157,7 +157,11 @@ class Scene {
     if (l.kind === 'track') return pointsAlong(l.pts, l.heads.length).map((p, i) => one(p[0], p[1], down, l.heads[i].tilt, l.heads[i].rot));
     if (l.kind === 'line') {
       const L = lineLen(l.pts), n = Math.max(1, Math.min(fast ? 10 : 60, Math.ceil(L / (fast ? .6 : .2))));
-      return pointsAlong(l.pts, n).map(p => one(p[0], p[1], down * L / n, 0, 0));
+      // Lichtrichtung: tilt 0 = nach unten, 90 = zur Seite, 180 = nach oben. side: 1 = rechts vom gezeichneten Verlauf, -1 = links
+      return pointsAlong(l.pts, n, true).map(([x, y, w]) => {
+        const r = w + (l.side || 1) * Math.PI / 2, s = one(...(l.tilt ? this.offWall(x, y, r) : [x, y]), down * L / n, l.tilt || 0, r / RAD);
+        s.len = L / n; s.ux = Math.cos(w); s.uy = Math.sin(w); return s;
+      });
     }
     if (l.kind === 'area') {
       const nx = fast ? 1 : Math.max(1, Math.min(6, Math.ceil(l.sx / .25))), ny = fast ? 1 : Math.max(1, Math.min(6, Math.ceil(l.sy / .25))), out = [];
@@ -169,6 +173,13 @@ class Scene {
       return out;
     }
     return [one(l.x, l.y, down, l.tilt, l.rot)];
+  }
+  /* Seitlich strahlender Streifen genau auf einer Wand: Lichtpunkt vor die Wand setzen, sonst bliebe das Licht in ihr stecken */
+  offWall(x, y, r) {
+    let t = 0, d = Infinity; const test = (a, b, w) => { const n = segNearest(x, y, a, b).d; if (n < w / 2 + .01 && n < d) { d = n; t = w; } };
+    this.S.walls.forEach(w => test(w.a, w.b, w.t || .07)); this.S.rooms.forEach(q => q.pts.forEach((a, i) => test(a, q.pts[(i + 1) % q.pts.length], .07))); if (!t) return [x, y];
+    const at = s => [x + Math.cos(r) * s * (t + .05), y + Math.sin(r) * s * (t + .05)], in_ = s => { const q = cellAt(...at(s)); return q >= 0 && G.zone[q] >= 0; };
+    return at(in_(1) && !in_(-1) ? 1 : -1);
   }
   /* Von einem Punkt aus: je Blickrichtung nur die Wände und Blöcke, die dort liegen. Spart fast alle Schnittprüfungen */
   view(x, y, keep = true) {

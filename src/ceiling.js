@@ -51,8 +51,8 @@ function ceilContrib(l, fast) { // null, wenn die Leuchte nicht nach oben strahl
     const view = scene.view(s.x, s.y);
     pts.forEach((p, i) => {
       const dh = p.h - s.z; if (p.z < 0 || dh < .02) return;
-      const dx = p.x - s.x, dy = p.y - s.y, d2 = Math.max(.0025, dx * dx + dy * dy + dh * dh), d = Math.sqrt(d2), cos = (dx * ax + dy * ay - dh * az) / d; if (cos <= 0) return;
-      const e = I0 * Math.pow(cos, n) * dh / (d2 * d); if (e < .02 || scene.blocked(s.x, s.y, s.z, p.x, p.y, p.h - .01, false, view) || scene.shadow(s.x, s.y, s.z, p.x, p.y, p.h - .01, false, view)) return;
+      const dx = p.x - s.x, dy = p.y - s.y;
+      const e = along(s, dx, dy, dx * dx + dy * dy + dh * dh, (dx, dy) => { const d2 = Math.max(.0025, dx * dx + dy * dy + dh * dh), d = Math.sqrt(d2), cos = (dx * ax + dy * ay - dh * az) / d; return cos > 0 ? I0 * Math.pow(cos, n) * dh / (d2 * d) : 0; }); if (e < .02 || scene.blocked(s.x, s.y, s.z, p.x, p.y, p.h - .01, false, view) || scene.shadow(s.x, s.y, s.z, p.x, p.y, p.h - .01, false, view)) return;
       out[i] += e; any = true;
     });
   }

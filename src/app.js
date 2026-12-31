@@ -84,7 +84,7 @@ const KINDS = ['rooms', 'walls', 'doors', 'blocks', 'lights', 'switches'];
 let S = blank();
 const imgs = {}; // Bilddaten getrennt vom Zustand, damit der Verlauf klein bleibt: id -> {url, img}
 let mode = 'kegel', tool = 'sel', placing = null, sel = [], V = { x: 0, y: 0, k: 80 };
-let hist = [], hi = -1, draft = null, drag = null, mouse = null, guides = [], space = false, started = false;
+let hist = [], hi = -1, draft = null, drag = null, mouse = null, guides = [], space = false, started = false, picking = true; // picking: Startfenster ist offen
 
 const byId = (kind, id) => S[kind].find(o => o.id === id);
 const selObjs = kind => sel.filter(s => s.kind === kind).map(s => byId(kind, s.id)).filter(Boolean);
@@ -126,7 +126,7 @@ function stepHist(d) {
   sel = sel.filter(s => byId(s.kind, s.id)); autosave(); refresh();
 }
 function resetHist() { hist = [JSON.stringify(S)]; hi = 0; sel = []; draft = null; }
-const isEmpty = () => !S.bg && !S.rooms.length && !S.walls.length && !S.lights.length && !S.blocks.length;
+const isEmpty = (q = S) => !q.bg && !['rooms', 'walls', 'lights', 'blocks'].some(k => q[k] && q[k].length);
 
 /* ===== Automatisches Sichern (IndexedDB) ===== */
 let db = null, saveT;
@@ -138,8 +138,24 @@ const dbReady = new Promise(res => {
   } catch { res(); }
 });
 const usedImgs = () => S.bg && imgs[S.bg.img] ? { [S.bg.img]: imgs[S.bg.img].url } : {};
-function saveNow() { if (db) try { db.transaction('s', 'readwrite').objectStore('s').put({ S, images: usedImgs() }, 'auto'); } catch (e) { console.warn(e); } }
-function autosave() { clearTimeout(saveT); saveT = setTimeout(saveNow, 600); }
+/* Jedes bearbeitete Projekt hat einen eigenen Platz, damit ein neues Projekt kein anderes überschreibt. 'auto' stammt aus Versionen vor 1.13 */
+const EXAMPLE = 'Beispielwohnung', KEEP = 8;
+let pid = uid(), dirty = false;
+function saveNow() { clearTimeout(saveT); if (db && dirty) try { db.transaction('s', 'readwrite').objectStore('s').put({ S, images: usedImgs(), t: Date.now() }, pid); dirty = false; } catch (e) { console.warn(e); } }
+function autosave() { dirty = true; clearTimeout(saveT); saveT = setTimeout(saveNow, 600); }
+function leave() { saveNow(); dirty = false; pid = uid(); } // vor jedem Projektwechsel
+async function recent() { // zuletzt bearbeitete Projekte, neueste zuerst. Ältere als die letzten KEEP und ältere Beispiele werden entfernt
+  await dbReady; if (!db) return []; saveNow();
+  return new Promise((ok, no) => {
+    const x = db.transaction('s', 'readwrite'), s = x.objectStore('s'), ids = s.getAllKeys(), all = s.getAll(); let out = [];
+    all.onsuccess = () => {
+      const L = all.result.map((p, i) => ({ id: ids.result[i], p })).filter(r => r.p && r.p.S && !isEmpty(r.p.S)).sort((a, b) => (b.p.t || 0) - (a.p.t || 0)), ex = L.find(r => r.p.S.name === EXAMPLE);
+      const seen = new Set(), fresh = r => { const j = JSON.stringify(r.p.S); return !seen.has(j) && seen.add(j); }; // dieselbe Datei mehrmals geöffnet
+      out = L.filter(r => (r.p.S.name !== EXAMPLE || r === ex) && fresh(r)).slice(0, KEEP); ids.result.forEach(id => { if (!out.some(r => r.id === id)) s.delete(id); });
+    };
+    x.oncomplete = () => ok(out); x.onabort = x.onerror = () => no(x.error);
+  });
+}
 addEventListener('pagehide', saveNow);
 const loadImg = url => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('Bild nicht lesbar')); i.src = url; });
 /* Graustufen-Fassung des Plans mit weißem Papier, damit Planfarben die Farbkarten nicht verfälschen */
@@ -163,7 +179,7 @@ async function loadProject(p) {
     const url = (p.images || {})[T.bg.img];
     if (typeof url === 'string' && url.startsWith('data:image/')) imgs[T.bg.img] = { url, img: await loadImg(url) }; else T.bg = null;
   }
-  S = T; resetHist(); started = !isEmpty(); cam.ready = false;
+  leave(); S = T; resetHist(); started = !isEmpty(); cam.ready = false;
 }
 
 /* ===== Berechnung mit Zwischenspeicher je Leuchte ===== */
@@ -414,7 +430,13 @@ function symbol(c, l, v, z = 1) {
   if (isLine(l)) {
     path(c, l.pts, v, false); c.lineCap = l.kind === 'line' ? 'round' : 'butt'; c.lineJoin = 'round';
     c.lineWidth = (l.kind === 'line' ? 6 : 4) * z; c.stroke();
-    if (l.kind === 'line') { c.strokeStyle = c.fillStyle; c.lineWidth = 3 * z; c.stroke(); }
+    if (l.kind === 'line') {
+      c.strokeStyle = c.fillStyle; c.lineWidth = 3 * z; c.stroke();
+      if (l.tilt > 0 && l.tilt < 180) l.pts.slice(1).forEach((b, i) => { // Pfeile zeigen, wohin der Streifen strahlt
+        const a = l.pts[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]) * v.k, w = Math.atan2(b[1] - a[1], b[0] - a[0]) + (l.side || 1) * Math.PI / 2, n = Math.max(1, Math.round(L / (90 * z))); if (L < 14 * z) return;
+        pointsAlong([a, b], n).forEach(p => { const s = toS(p, v), at = (r, q) => [s[0] + Math.cos(w) * r * z - Math.sin(w) * q * z, s[1] + Math.sin(w) * r * z + Math.cos(w) * q * z]; c.beginPath(); c.moveTo(...at(5, -5)); c.lineTo(...at(13, 0)); c.lineTo(...at(5, 5)); c.closePath(); c.strokeStyle = '#1b2329'; c.lineWidth = 1.5 * z; c.stroke(); c.fill(); });
+      });
+    }
     else pointsAlong(l.pts, l.heads.length).forEach((p, i) => { const s = toS(p, v), h = l.heads[i]; c.lineWidth = 1.5 * z; if (h.tilt) arrow(s[0], s[1], h.rot, 5 * z); circ(s[0], s[1], 5 * z); });
   } else {
     const [x, y] = toS([l.x, l.y], v); c.translate(x, y);
@@ -454,6 +476,14 @@ function swSymbol(c, sw, v, z = 1) {
 function lineOutline(l, z, plane) {
   const dh = z - plane; if (dh < .02 || l.ang >= 150) return null;
   const r = dh * Math.tan(l.ang / 2 * RAD), P = l.pts, pieces = [];
+  if (l.tilt > 0) { // zur Seite gerichtet: Streifen zwischen den beiden Grenzwinkeln, nach außen offen, wenn das Licht bis zur Waagerechten reicht
+    const lo = l.tilt - l.ang / 2, hi = l.tilt + l.ang / 2; if (lo > 80) return null; const open = hi > 78, u0 = dh * Math.tan(Math.max(lo, -78) * RAD), u1 = open ? Math.max(u0, 0) + 6 : dh * Math.tan(hi * RAD);
+    for (let i = 1; i < P.length; i++) {
+      const a = P[i - 1], b = P[i], w = Math.atan2(b[1] - a[1], b[0] - a[0]) + (l.side || 1) * Math.PI / 2, at = (p, u) => [p[0] + Math.cos(w) * u, p[1] + Math.sin(w) * u], q = [at(a, u1), at(a, u0), at(b, u0), at(b, u1)]; if (!open) q.push(q[0]);
+      pieces.push(q.flatMap((p, k) => { if (!k) return [p]; const o = q[k - 1], n = Math.max(1, Math.ceil(Math.hypot(p[0] - o[0], p[1] - o[1]) / .1)); return Array.from({ length: n }, (_, m) => [o[0] + (p[0] - o[0]) * (m + 1) / n, o[1] + (p[1] - o[1]) * (m + 1) / n]); }));
+    }
+    return { pieces, wide: u1 - u0, open, pts: pieces.flat() };
+  }
   for (let i = 1; i < P.length; i++) {
     const a = P[i - 1], b = P[i], w = Math.atan2(b[1] - a[1], b[0] - a[0]), out = []; let cur = [];
     for (let k = 0; k <= 24; k++) out.push([b[0] + r * Math.cos(w - Math.PI / 2 + k / 24 * Math.PI), b[1] + r * Math.sin(w - Math.PI / 2 + k / 24 * Math.PI)]);
@@ -532,7 +562,7 @@ function paint(c, W, H, v, exp) {
     const jobs = line ? [{ p: lightPos(l), at: h => lineOutline(l, z0, h) }] : scene.sources(l).map(s => ({ p: [s.x, s.y], s, at: h => coneOutline(s, h) }));
     /* Nur zeichnen, was das Licht erreicht: Teile des Umrisses hinter Wänden entfallen */
     const inside = hasOut() && zoneOf(l) >= 0;
-    const seen = (p, h) => { if (inside && !line) { const q = cellAt(...p), o = seen.out || (seen.out = outFrom(l, ...seen.from)); if ((q < 0 || G.zone[q] < 0) && scene.blocked(...o, z0, p[0], p[1], h)) return false; } let a = p, d = 0; if (line) l.pts.slice(1).forEach((b, i) => { const n = segNearest(p[0], p[1], l.pts[i], b); if (!i || n.d < d) { d = n.d; a = [n.x, n.y]; } }); else a = seen.from; return !scene.blocked(a[0], a[1], z0, p[0], p[1], h, false, line ? null : scene.view(a[0], a[1])); };
+    const seen = (p, h) => { if (inside && !line) { const q = cellAt(...p), o = seen.out || (seen.out = outFrom(l, ...seen.from)); if ((q < 0 || G.zone[q] < 0) && scene.blocked(...o, z0, p[0], p[1], h)) return false; } let a = p, d = 0; if (line) l.pts.slice(1).forEach((b, i) => { const n = segNearest(p[0], p[1], l.pts[i], b); if (!i || n.d < d) { d = n.d; a = l.tilt ? scene.offWall(n.x, n.y, Math.atan2(b[1] - l.pts[i][1], b[0] - l.pts[i][0]) + (l.side || 1) * Math.PI / 2) : [n.x, n.y]; } }); else a = seen.from; return !scene.blocked(a[0], a[1], z0, p[0], p[1], h, false, line ? null : scene.view(a[0], a[1])); };
     const store = (cache.get(l.id) || {}).cones || new Map(), run = (o, h, id) => { // sichtbare Teile des Umrisses, einmal je Leuchte bestimmt
       let L = store.get(id + '|' + h); if (L) return L; L = [];
       (o.pieces || [[...o.pts, o.pts[0]]]).forEach(q => { let cur = null; q.forEach(p => { if (!seen(p, h)) { cur = null; return; } if (!cur) L.push(cur = []); cur.push(p); }); }); store.set(id + '|' + h, L); return L;
@@ -793,7 +823,7 @@ function setTool(t, lib = null) {
   document.querySelectorAll('.tools button').forEach(b => b.classList.toggle('on', b.dataset.t === t && !lib));
   document.querySelectorAll('.item').forEach(b => b.classList.toggle('on', b.dataset.lib === lib));
   const L = lib && LIBMAP[lib];
-  $('#hint').textContent = L ? (L.kind === 'line' ? 'Verlauf Punkt für Punkt anklicken, Doppelklick oder Enter beendet den Streifen.' : L.kind === 'track' ? 'Anfang und Ende der Schiene anklicken. Esc beendet.' : L.kind === 'wall' ? 'An eine Wand klicken. Esc beendet.' : `${L.name}: zum Platzieren klicken. Esc beendet.`) : blockTool() ? `${BLOCKS[t.slice(2)].name}: klicken für die Standardgröße oder in der gewünschten Größe aufziehen. Esc bricht ab.` : HINTS[t] || '';
+  $('#hint').textContent = L ? (L.kind === 'line' ? 'Verlauf Punkt für Punkt anklicken, Doppelklick, Enter oder Esc beendet den Streifen.' : L.kind === 'track' ? 'Anfang und Ende der Schiene anklicken. Esc beendet.' : L.kind === 'wall' ? 'An eine Wand klicken. Esc beendet.' : `${L.name}: zum Platzieren klicken. Esc beendet.`) : blockTool() ? `${BLOCKS[t.slice(2)].name}: klicken für die Standardgröße oder in der gewünschten Größe aufziehen. Esc bricht ab.` : HINTS[t] || '';
   cv.style.cursor = t === 'hand' ? 'grab' : t === 'sel' && !lib ? 'default' : 'crosshair';
   if (t !== 'sel' || lib) started = true;
   refresh();
@@ -984,7 +1014,8 @@ addEventListener('keydown', e => {
     else { const v = num(t), L = Math.hypot(c[0] - a[0], c[1] - a[1]); if (v > 0 && L > 0) addPoint([a[0] + (c[0] - a[0]) / L * v, a[1] + (c[1] - a[1]) / L * v]); }
     return;
   }
-  if (k === 'escape') { if (draft) { draft = null; guides = []; redraw(); } else if (tool !== 'sel' || placing) setTool('sel'); else { sel = []; refresh(); } return; }
+  if (k === 'escape') { if (draft && lineTool()) { finishDraft(); setTool('sel'); } else if (draft) { // Streifen und Schienen bleiben, wie sie bis hierher gezeichnet sind
+    draft = null; guides = []; redraw(); } else if (tool !== 'sel' || placing) setTool('sel'); else { sel = []; refresh(); } return; }
   if (e.target.type === 'range') return;
   if (k === ' ' && e.target.tagName !== 'BUTTON') { space = true; cv.style.cursor = 'grab'; e.preventDefault(); return; }
   if (k === 'delete' || k === 'backspace') { removeSel(); return; }
@@ -1029,7 +1060,7 @@ function refresh() {
   document.title = S.name + ' – Lichtplanung';
   if (document.activeElement !== $('#pname')) $('#pname').value = S.name;
   $('#bUndo').disabled = hi <= 0; $('#bRedo').disabled = hi >= hist.length - 1;
-  $('#start').hidden = started || !isEmpty();
+  $('#start').hidden = picking || started || !isEmpty();
   if (dirtyCalc || !R) { dirtyCalc = false; }
   recalc(); renderLegend(); deriveFns = [];
   const top = right.scrollTop, act = document.activeElement, keep = right.contains(act) && act.getAttribute('aria-label');
@@ -1174,9 +1205,17 @@ function lightPanel(L) {
   if (L.every(q => q.mount === 'ceil')) pos.append(F('Abstand zur Decke', 'drop', { unit: 'm', max: 10, smax: 2.5, step: .05, d: 2 }));
   if (L.every(q => q.mount === 'abs')) pos.append(F('Höhe über Boden', 'z', { unit: 'm', min: .05, max: 20, smax: 3, step: .05, d: 2 }));
   if (same && l.kind === 'spot') pos.append(F('Neigung', 'tilt', { unit: '°', max: 80, smax: 60, step: 1, d: 0 }), F('Richtung', 'rot', { unit: '°', max: 360, step: 5, d: 0 }), el('p', { class: 'note' }, 'Geneigte Spots kannst du auch am runden Griff im Plan ausrichten.'));
+  if (same && l.kind === 'line') {
+    const t = shared(L, 'tilt'), aim = v => { L.forEach(q => { if (v === 90 && !(q.tilt > 0 && q.tilt < 180)) q.side = wallSide(q); q.tilt = v; }); commit(); };
+    pos.append(el('h3', {}, 'Lichtrichtung'), el('div', { class: 'seg' }, [[0, 'Nach unten'], [90, 'Zur Seite'], [180, 'Nach oben']].map(([v, n]) => el('button', { class: t === v ? 'on' : '', 'aria-pressed': t === v, onclick: () => aim(v) }, n))),
+      field('Winkel', () => t, v => { L.forEach(q => { if (v > 0 && !(q.tilt > 0)) q.side = wallSide(q); q.tilt = v; }); }, { unit: '°', max: 180, step: 5, d: 0 }),
+      L.some(q => q.tilt > 0 && q.tilt < 180) ? el('div', { class: 'row' }, btn('Seite wechseln', () => { L.forEach(q => { q.side = -(q.side || 1); }); commit(); })) : '',
+      el('p', { class: 'note' }, '0° strahlt nach unten, 90° waagerecht zur Seite, 180° nach oben. Der Pfeil im Plan zeigt zur beleuchteten Seite.'),
+      L.some(q => q.tilt > 90 && q.mount === 'ceil' && q.drop < .05) ? el('p', { class: 'note bad' }, 'Direkt an der Decke kann das Licht nicht nach oben. Gib dem Streifen etwas Abstand zur Decke.') : '');
+  }
   if (same && l.kind === 'area') pos.append(F('Länge', 'sx', { unit: 'm', min: .05, max: 5, d: 2 }), L.some(q => q.tube) ? '' : F('Breite', 'sy', { unit: 'm', min: .05, max: 5, d: 2 }), F('Drehung', 'rot', { unit: '°', max: 360, step: 5, d: 0 }), el('div', { class: 'row' }, btn('Um 90° drehen', () => { L.forEach(q => { q.rot = (q.rot + 90) % 360; }); commit(); })));
   if (same && l.kind === 'round') pos.append(F('Durchmesser', 'sx', { unit: 'm', min: .05, max: 3, d: 2 }));
-  if (same && !['spot', 'track'].includes(l.kind)) pos.append(field('Lichtanteil nach oben', () => { const v = shared(L, 'up'); return v == null ? v : v * 100; }, v => all('up', v / 100), { unit: '%', max: 100, step: 5, d: 0 }));
+  if (same && !['spot', 'track'].includes(l.kind) && !(l.kind === 'line' && L.every(q => q.tilt > 0 && !q.up))) pos.append(field('Lichtanteil nach oben', () => { const v = shared(L, 'up'); return v == null ? v : v * 100; }, v => all('up', v / 100), { unit: '%', max: 100, step: 5, d: 0 }));
   if (one && l.kind === 'track') {
     pos.append(field('Anzahl Strahler', () => l.heads.length, v => { v = Math.round(v); while (l.heads.length < v) l.heads.push({ ...l.heads[l.heads.length - 1] }); l.heads.length = v; }, { min: 1, max: 20, d: 0 }));
     l.heads.forEach((h, i) => pos.append(el('h3', {}, 'Strahler ' + (i + 1)), field(`Neigung ${i + 1}`, () => h.tilt, v => { h.tilt = v; }, { unit: '°', max: 80, smax: 60, step: 1, d: 0 }), field(`Richtung ${i + 1}`, () => h.rot, v => { h.rot = v; }, { unit: '°', max: 360, step: 5, d: 0 })));
@@ -1186,12 +1225,22 @@ function lightPanel(L) {
   const res = sect('Licht auf ' + (surfaceAt(lightPos(l)).b ? '„' + surfaceAt(lightPos(l)).b.name + '“' : S.set.plane ? 'Tischhöhe' : 'dem Boden'), live(el('div'), n => section(n, l)), live(el('dl', { class: 'res', style: 'margin-top:8px' }), n => n.replaceChildren(...dl(lightFacts(l)))));
   return [res, main, pos, act];
 }
+/* Seite des Streifens, auf der die nächste Wand liegt: 1 = rechts vom gezeichneten Verlauf, -1 = links */
+function wallSide(l) {
+  let best = l.side || 1, bd = Infinity, g = scene.seg; const P = l.pts.slice(1).map((b, i) => [l.pts[i], b]).sort((p, q) => lineLen(q) - lineLen(p))[0], w = Math.atan2(P[1][1] - P[0][1], P[1][0] - P[0][0]), m = [(P[0][0] + P[1][0]) / 2, (P[0][1] + P[1][1]) / 2];
+  for (const s of [1, -1]) {
+    const dx = Math.cos(w + s * Math.PI / 2), dy = Math.sin(w + s * Math.PI / 2), q = cellAt(m[0] + dx * .15, m[1] + dy * .15);
+    if (G.zones.length && (q < 0 || G.zone[q] < 0)) return s; // Streifen liegt an der Außenwand
+    for (let i = 0; i < g.length; i += 4) { const ex = g[i + 2] - g[i], ey = g[i + 3] - g[i + 1], den = dx * ey - dy * ex; if (Math.abs(den) < 1e-9) continue; const qx = g[i] - m[0], qy = g[i + 1] - m[1], r = (qx * ey - qy * ex) / den, u = (qx * dy - qy * dx) / den; if (r > 1e-3 && u >= 0 && u <= 1 && r < bd) { bd = r; best = s; } }
+  }
+  return best;
+}
 function lightFacts(l) {
   const s = scene.sources(l)[0], sf = surfaceAt(lightPos(l)).h, dh = s.z - sf, o = coneOutline(s, sf), rows = [];
   if (l.kind === 'line') rows.push(['Länge', fm(lineLen(l.pts))], ['Lichtstrom gesamt', Math.round(fluxOf(l) * level(l, S)) + ' lm'], ['Leistung gesamt', fmt(wattOf(l), 1) + ' W']);
   rows.push(['Höhe über der Fläche', fm(Math.max(0, dh))]);
   if (dh < .02) return rows;
-  if (l.kind === 'line') { const q = lineOutline(l, s.z, sf); rows.push(['Breite des Lichtstreifens', q ? fm(q.wide) : 'sehr breit']); }
+  if (l.kind === 'line' && !l.tilt) { const q = lineOutline(l, s.z, sf); rows.push(['Breite des Lichtstreifens', q ? fm(q.wide) : 'sehr breit']); }
   if (o && !['line', 'area'].includes(l.kind)) rows.push(s.tilt ? ['Lichtkegel', o.open ? `offen × ${fm(o.wide)}` : `${fmt(o.long)} × ${fm(o.wide)}`] : ['Lichtkegel Ø', fm(o.wide)]);
   if (!isLine(l) && l.kind !== 'area') { const { I0 } = beam(s.ang, s.lm), c = Math.cos(s.tilt * RAD); rows.push(['Lichtstärke Mitte', Math.round(I0) + ' cd'], ['Beleuchtung Mitte', Math.round(I0 * c * c * c / dh / dh) + ' lx']); }
   return rows;
@@ -1202,7 +1251,7 @@ function section(n, l) { // Seitenansicht: Decke, Leuchte, Kegel, Messebene
   const lit = s.z > sf.h + .02 && s.lm > 0, bw = sf.b ? clamp(sf.b.w * k, 20, 200) : 0;
   n.innerHTML = `<svg id="sec" viewBox="0 0 ${W} 150" role="img" aria-label="Seitenansicht">
    ${sf.b ? `<rect x="${x - bw / 2}" y="${pl}" width="${bw}" height="${bot - pl}" style="fill:#cfd6da;stroke-width:1.2"/><text x="${W - 8}" y="${pl + 12}" text-anchor="end">${fm(sf.h)}</text>` : ''}
-   ${lit ? `<path d="M${x} ${y(s.z)}L${X(t - a)} ${pl}L${X(t + a)} ${pl}Z" style="fill:${col};stroke:#b58b2a;stroke-width:1"/>` : ''}
+   ${l.kind === 'line' && t && s.lm > 0 ? `<clipPath id="secc"><rect x="0" y="${y(H)}" width="${W}" height="${pl - y(H)}"/></clipPath><path clip-path="url(#secc)" d="M${x} ${y(s.z)}${Array.from({ length: 13 }, (_, i) => { const g = (t - a + a * i / 6) * RAD; return `L${x + 400 * Math.sin(g)} ${y(s.z) + 400 * Math.cos(g)}`; }).join('')}Z" style="fill:${col};stroke:#b58b2a;stroke-width:1"/>` : lit ? `<path d="M${x} ${y(s.z)}L${X(t - a)} ${pl}L${X(t + a)} ${pl}Z" style="fill:${col};stroke:#b58b2a;stroke-width:1"/>` : ''}
    <path d="M0 ${y(H)}H${W}M0 ${bot}H${W}" stroke-width="2.5"/>
    ${S.set.plane && !sf.b ? `<path d="M0 ${pl}H${W}" stroke-dasharray="4 3" stroke-width="1"/>` : ''}
    ${s.z < H - .01 && l.mount === 'ceil' ? `<path d="M${x} ${y(H)}V${y(s.z)}"/>` : l.mount === 'abs' && l.kind === 'stand' ? `<path d="M${x} ${bot}V${y(s.z)}"/>` : ''}
@@ -1296,7 +1345,7 @@ function statusBar() {
 function dialog(title, build) {
   const d = $('#dlg'); return new Promise(res => {
     const close = v => { d.onclose = null; d.close(); res(v); };
-    d.replaceChildren(el('h2', {}, title), ...build(close).filter(Boolean)); d.onclose = () => res(null); d.showModal();
+    d.replaceChildren(el('h2', {}, title), ...build(close).filter(Boolean)); d.onclose = () => { if (!d.open) res(null); }; d.showModal(); // d.open: verspätete Meldung des vorigen Fensters
   });
 }
 const ask = (t, text, yes) => dialog(t, close => [el('p', {}, text), el('div', { class: 'row' }, btn('Abbrechen', () => close(false)), btn(yes, () => close(true), 'primary'))]);
@@ -1339,7 +1388,7 @@ function scaleDialog() {
 /* ===== Plan einlesen ===== */
 let pdfUrl;
 async function openPlan(file) {
-  if (!file) return;
+  if (!file) return; donePick();
   try {
     if (/\.pdf$/i.test(file.name) || file.type === 'application/pdf') {
       toast('PDF wird gelesen …');
@@ -1402,20 +1451,38 @@ function csvText() {
   if (S.switches.length) { rows.push([], ['Schalter', 'Art', 'Schaltet']); S.switches.forEach(q => rows.push([q.name, q.kind === 'dimmer' ? 'Dimmer' : 'Schalter', targetsOf(q).map(t => t.kind ? lampName(t) : t.name).join(', ')])); }
   return '\ufeff' + rows.map(r => r.map(q).join(';')).join('\r\n');
 }
+/* Beispielprojekt: kleine Wohnung, die möglichst alle Funktionen einmal zeigt */
 function demo() {
-  S = blank(); S.name = 'Beispielwohnung';
-  const room = (name, use, pts, h = 2.5) => S.rooms.push({ id: uid(), name, use, pts, h, rho: .5 }), add = (lib, x, y, o = {}) => S.lights.push({ ...makeLight(lib, x, y), ...o });
-  room('Wohnzimmer', 'wohnen', [[0, 0], [5.5, 0], [5.5, 4.4], [0, 4.4]], 2.6); room('Küche', 'kueche', [[5.5, 0], [9, 0], [9, 3], [5.5, 3]]); room('Flur', 'flur', [[5.5, 3], [9, 3], [9, 4.4], [5.5, 4.4]], 2.4);
-  S.doors.push({ id: uid(), x: 5.5, y: 3.7, rot: 90, w: .9, h: 2.1 }, { id: uid(), x: 7.2, y: 3, rot: 0, w: .9, h: 2.1 },
-    { id: uid(), win: true, x: 2.6, y: 4.4, rot: 0, w: 2.2, z: 0, h: 2.2 }, { id: uid(), win: true, x: 9, y: 1.6, rot: 90, w: 1.2, z: 1, h: 2.2 });
-  add('pendel110', 1.5, 1.4); for (const x of [3.4, 4.7]) for (const y of [.9, 2.2, 3.5]) add('spot36', x, y);
-  add('wandud', .08, 3.4, { rot: 0 }); add('steh', .6, 2.5);
-  for (const x of [6.3, 7.25, 8.2]) add('spot60', x, 1.9); add('led', 0, 0, { pts: [[5.75, .35], [8.75, .35]], drop: 1.05 });
-  add('schiene', 0, 0, { pts: [[6, 3.7], [8.5, 3.7]], heads: [{ tilt: 0, rot: 90 }, { tilt: 30, rot: 270 }, { tilt: 0, rot: 90 }] });
-  const grp = (name, f) => { const g = { id: uid(), name, dim: 100 }; S.groups.push(g); S.lights.filter(f).forEach(l => { l.grp = g.id; }); return g.id; }, sw = (kind, name, x, y, id) => S.switches.push({ id: uid(), kind, name, x, y, targets: [id] });
-  sw('dimmer', 'Wohnen', 5.3, 2.7, grp('Wohnzimmer Spots', l => l.lib === 'spot36')); sw('switch', 'Küche', 6.5, 2.8, grp('Küche', l => l.lib === 'spot60'));
-  S.blocks.push({ ...BLOCKS.tisch, id: uid(), x: 1.5, y: 1.4, rot: 0 }, { ...BLOCKS.insel, id: uid(), x: 7.25, y: 1.7, w: 1.8, d: .8, rot: 0 });
-  started = true; setTool('sel'); resetHist(); autosave(); cam.ready = false; refresh(); fit();
+  leave(); S = blank(); S.name = EXAMPLE;
+  const room = (name, use, x0, y0, x1, y1, h, rho = .5) => S.rooms.push({ id: uid(), name, use, pts: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], h, rho });
+  const door = (x, y, rot, w, o = {}) => S.doors.push({ id: uid(), x, y, rot, w, h: 2.1, ...o }), win = (x, y, rot, w, z) => door(x, y, rot, w, { win: true, z, h: 2.2 });
+  const block = (lib, x, y, o = {}) => S.blocks.push({ ...BLOCKS[lib], id: uid(), x, y, rot: 0, ...o });
+  const add = (lib, x, y, o = {}) => { const l = { ...makeLight(lib, x, y), ...o }; S.lights.push(l); return l; }, strip = (lib, pts, o) => { const l = add(lib, 0, 0, { pts, ...o }); delete l.x; delete l.y; return l; };
+  const grp = (name, L, dim = 100) => { const g = { id: uid(), name, dim }; S.groups.push(g); L.forEach(l => { l.grp = g.id; }); return g.id; }, sw = (kind, name, x, y, ...targets) => S.switches.push({ id: uid(), kind, name, x, y, targets });
+
+  room('Wohnzimmer', 'wohnen', 0, 0, 6, 5, 2.6); room('Küche', 'kueche', 6, 0, 10, 5, 2.5); room('Büro', 'buero', 0, 5, 3.6, 8.5, 2.5, .7); room('Flur', 'flur', 3.6, 5, 7, 8.5, 2.5); room('Bad', 'bad', 7, 5, 10, 8.5, 2.4, .7);
+  S.walls.push({ id: uid(), a: [8.9, 8.5], b: [8.9, 7.4], t: .1 }); // Duschwand
+  door(6, 2.5, 90, 1.6, { h: 2.2 }); door(4.2, 5, 0, .9); door(3.6, 6.2, 90, .9, { shut: true }); door(7, 7.9, 90, .8); door(4.4, 8.5, 0, 1, { shut: true });
+  win(2.4, 0, 0, 2.8, 0); win(0, 3.2, 90, 1.4, .9); win(8, 0, 0, 1.6, 1.1); win(0, 6.8, 90, 1.6, .9); win(10, 6.4, 90, .8, 1.4);
+
+  block('frei', 1.8, 1.9, { name: 'Sofa', w: 2.2, d: .9, h: .45 }); block('couch', 1.8, 3.2); block('tisch', 4.5, 3.4);
+  block('insel', 7.8, 2.5, { rot: 90 }); block('frei', 9.7, 2.2, { name: 'Arbeitsplatte', w: 3.6, d: .6, h: .92, rot: 90, goal: 500 }); block('schrank', 9.7, 4.4, { name: 'Hochschrank', w: .7, h: 2.5, rot: 90 });
+  block('tisch', .5, 6.8, { name: 'Schreibtisch', w: 1.6, d: .8, rot: 90, goal: 500 }); block('schrank', 2.4, 8.28, { name: 'Regal', w: 1.6, d: .4 });
+  block('treppel', 5.9, 6.2, { w: 2.4, d: 2.2, h: 2.5, stg: 14, rot: 270 });
+
+  const spots = [1, 2.6, 4.2, 5.4].map(x => add('spot36', x, .9)), table = add('pendel110', 4.5, 3.4), cove = strip('led', [[.3, 4.75], [3.4, 4.75]], { name: 'LED-Streifen, zur Wand', tilt: 90, side: 1, drop: .12, lm: 700 });
+  add('steh', .4, 1.9); add('wandud', 5.92, 4.4, { rot: 180, lm: 400 });
+  const isle = [1.9, 3.1].map(y => add('pendel60', 7.8, y)), kitchen = [.9, 2.5, 4.1].map(y => add('spot60', 8.8, y)), counter = strip('led', [[9.75, .5], [9.75, 3.9]], { name: 'LED-Streifen, Arbeitsplatte', drop: 1.1 });
+  const panel = add('panel120', 1.1, 6.8, { rot: 90, lm: 4500 }), desk = add('tisch', .3, 6.2);
+  const track = strip('schiene', [[4.2, 5.6], [4.2, 8]], { lm: 400, heads: [{ tilt: 0, rot: 0 }, { tilt: 30, rot: 180 }, { tilt: 0, rot: 0 }] });
+  const bath = add('decke', 8.1, 6.8), mirror = add('roehre120', 8.4, 5.1, { name: 'Spiegelleuchte', drop: .4 }), shower = add('spot60', 9.45, 7.9);
+  const outside = [.6, 4.2].map(x => add('wand', x, -.08, { name: 'Außenleuchte', rot: 270 }));
+
+  const living = grp('Wohnzimmer Spots', spots, 70), island = grp('Kücheninsel', isle), work = grp('Küche', [...kitchen, counter]), bathG = grp('Bad', [bath, mirror, shower]), terrace = grp('Terrasse', outside);
+  sw('dimmer', 'Wohnzimmer', 5.85, 1.4, living); sw('dimmer', 'Esstisch', 5.85, 3.5, table.id); sw('switch', 'Wandlicht', 3.5, 4.85, cove.id);
+  sw('switch', 'Küche', 6.15, .6, work); sw('switch', 'Insel', 6.15, 4.3, island); sw('switch', 'Büro', 3.45, 7, panel.id, desk.id); sw('switch', 'Flur', 5.3, 8.35, track.id); sw('switch', 'Bad', 7.15, 7.2, bathG); sw('switch', 'Terrasse', 5.2, .15, terrace);
+  started = true; setTool('sel'); resetHist(); cam.ready = false; refresh(); fit();
+  toast('Klicke etwas an, um es zu ändern. Oben wechselst du zwischen den Ansichten.');
 }
 
 /* ===== Start ===== */
@@ -1430,23 +1497,35 @@ $('#lib').append(...LIB.flatMap(([t, items], i) => [el(i ? 'h3' : 'h2', {}, i ? 
 })]).filter(Boolean));
 document.querySelectorAll('#modes button').forEach(b => { b.onclick = () => setMode(b.dataset.m); });
 const on = (id, f) => $(id).addEventListener('click', f);
-on('#bUpload', () => $('#fPlan').click()); on('#sUp', () => $('#fPlan').click()); on('#sDraw', () => { V = { x: -1, y: -1, k: 80 }; setTool('rect'); }); on('#sDemo', demo);
+on('#bUpload', () => $('#fPlan').click()); on('#sUp', () => $('#fPlan').click()); on('#sDraw', () => { V = { x: -1, y: -1, k: 80 }; setTool('rect'); }); on('#sBack', welcome);
 on('#bUndo', () => stepHist(-1)); on('#bRedo', () => stepHist(1)); on('#bSave', saveFile); on('#bOpen', () => $('#fProj').click());
-on('#bNew', async () => { if (isEmpty() || await ask('Neues Projekt beginnen?', 'Der aktuelle Plan wird geschlossen. Speichere ihn vorher, wenn du ihn behalten möchtest.', 'Neu beginnen')) { S = blank(); started = false; setTool('sel'); resetHist(); autosave(); refresh(); fit(); } });
+on('#bNew', async () => { if (isEmpty() || await ask('Neues Projekt beginnen?', 'Der aktuelle Plan wird geschlossen. Speichere ihn vorher, wenn du ihn behalten möchtest.', 'Neu beginnen')) { leave(); S = blank(); started = false; setTool('sel'); resetHist(); refresh(); fit(); } });
 on('#bPng', () => pngCanvas().toBlob(b => { download(b, fname('.png')); toast('Bild gespeichert.'); }));
 on('#bCsv', () => { if (!S.lights.length) { toast('Es sind noch keine Leuchten platziert.'); return; } download(new Blob([csvText()], { type: 'text/csv;charset=utf-8' }), fname(' Stückliste.csv')); toast('Stückliste gespeichert.'); });
 on('#zIn', () => zoomAt(css()[0] / 2, css()[1] / 2, 1.3)); on('#zOut', () => zoomAt(css()[0] / 2, css()[1] / 2, 1 / 1.3)); on('#zFit', fit);
 $('#pname').addEventListener('change', e => { S.name = e.target.value.trim() || 'Mein Projekt'; commit(); });
 $('#fPlan').addEventListener('change', e => { openPlan(e.target.files[0]); e.target.value = ''; });
 function newer(v) { const p = s => String(s).split('.').map(Number), a = p(v || 0), b = p(VERSION); for (let i = 0; i < 3; i++) if ((a[i] || 0) !== b[i]) return (a[i] || 0) > b[i]; return false; }
-async function openProjFile(f) { if (!f) return; try { const p = JSON.parse(await f.text()); await loadProject(p); setTool('sel'); autosave(); refresh(); fit(); toast(newer(p.version) ? `Diese Datei stammt aus der neueren Version ${p.version}. Du verwendest ${VERSION}, manches könnte fehlen.` : p.version ? `Projekt geöffnet, gespeichert mit Version ${p.version}.` : 'Projekt geöffnet.'); } catch (x) { console.error(x); toast('Das ist keine gültige Lichtplanung-Projektdatei.'); } }
+async function openProjFile(f) { if (!f) return; try { const p = JSON.parse(await f.text()); await loadProject(p); setTool('sel'); donePick(); autosave(); refresh(); fit(); toast(newer(p.version) ? `Diese Datei stammt aus der neueren Version ${p.version}. Du verwendest ${VERSION}, manches könnte fehlen.` : p.version ? `Projekt geöffnet, gespeichert mit Version ${p.version}.` : 'Projekt geöffnet.'); } catch (x) { console.error(x); (picking && welcome.fail || toast)('Das ist keine gültige Lichtplanung-Projektdatei.'); } }
 $('#fProj').addEventListener('change', e => { openProjFile(e.target.files[0]); e.target.value = ''; });
 addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) /\.json$/i.test(f.name) ? openProjFile(f) : openPlan(f); });
 new ResizeObserver(() => redraw()).observe($('#stage'));
-(async () => {
-  resetHist(); setMode('kegel'); setTool('sel'); fit();
-  await dbReady; if (!db || !isEmpty()) return;
-  const q = db.transaction('s').objectStore('s').get('auto');
-  q.onsuccess = async () => { if (q.result && isEmpty()) try { await loadProject(q.result); refresh(); fit(); } catch (e) { console.warn(e); } };
-})();
+/* Beim Start wird nichts geladen, sondern gefragt. Dasselbe Fenster erreicht man bei leerem Projekt über „Zurück zur Auswahl“ */
+const when = t => { const d = new Date(t), day = q => new Date(q).toDateString(), h = d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }); return !t ? 'automatisch gesichert' : day(t) === day(Date.now()) ? 'heute, ' + h : d.toLocaleDateString('de-DE') + ', ' + h; };
+async function welcome() {
+  picking = true; refresh();
+  const list = await Promise.race([recent().catch(() => []), new Promise(r => setTimeout(r, 3000, []))]);
+  if (!picking) return; // inzwischen wurde schon eine Datei hineingezogen
+  const err = el('p', { class: 'note bad', role: 'status', hidden: true }), card = (id, t, d, f) => el('button', { id, class: 'card', onclick: f }, el('strong', {}, t), el('span', {}, d));
+  welcome.fail = t => { err.textContent = '▲ ' + t; err.hidden = false; };
+  const resume = async r => { try { await loadProject(r.p); pid = r.id; setTool('sel'); donePick(); fit(); } catch (e) { console.warn(e); welcome.fail('Dieses Projekt lässt sich nicht mehr öffnen.'); } };
+  await dialog('Womit möchtest du starten?', close => [
+    card('wOpen', 'Bestehendes Projekt öffnen', 'Eine gespeicherte Projektdatei auswählen', () => $('#fProj').click()), err,
+    list.length ? el('div', { class: 'recent' }, el('h3', {}, 'Oder hier weitermachen'), el('ul', {}, list.map(r => el('li', {}, el('button', { onclick: () => resume(r) }, el('strong', {}, r.p.S.name), el('small', {}, when(r.p.t))))))) : null,
+    card('wNew', 'Neues Projekt starten', 'Grundriss hochladen oder selbst zeichnen', () => close()),
+    card('wDemo', 'Beispielprojekt öffnen', 'Eine kleine Wohnung zum Ausprobieren', () => { donePick(); demo(); })]);
+  if (picking) donePick();
+}
+function donePick() { if (!picking) return; picking = false; const d = $('#dlg'); if (d.open) d.close(); refresh(); }
+resetHist(); setMode('kegel'); setTool('sel'); fit(); welcome();
