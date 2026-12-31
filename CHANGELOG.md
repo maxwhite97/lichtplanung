@@ -1,5 +1,17 @@
 # Änderungen
 
+## 1.13.0 (31.12.2026)
+
+- Beim Start wird kein Projekt mehr geladen. Ein Fenster fragt, ob du ein bestehendes Projekt öffnen, ein neues starten oder das Beispielprojekt öffnen möchtest
+- Bis zu 8 zuletzt bearbeitete Projekte werden getrennt gesichert und lassen sich im Startfenster fortsetzen. Ein neues Projekt überschreibt kein anderes mehr
+- Neues Beispielprojekt: Wohnung mit fünf Räumen, Treppe, Fenstern, offenen und geschlossenen Türen, Möbeln, verschiedenen Leuchten, Gruppen, Schaltern und Dimmern
+
+## 1.12.0 (29.12.2026)
+
+- LED-Streifen: Lichtrichtung einstellbar, nach unten, zur Seite (zum Beispiel aus der abgehängten Decke an die Wand), nach oben oder in jedem Winkel dazwischen
+- Licht von Streifen dicht vor einer Wand erscheint als gleichmäßige Linie
+- Escape beim Platzieren von LED-Streifen und Schienen behält das bisher Gezeichnete und beendet nur das Platzieren
+
 ## 1.11.0 (28.12.2026)
 
 - In 3D geht eine ausgeschaltete Leuchte an, solange der Mauszeiger auf ihr ist
